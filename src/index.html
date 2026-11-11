@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Generador de Planillas y Boletas</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <img id="brand-logo" class="brand-logo" src="../assets/logo.png" alt="Logo">
+        <div class="brand-text">
+          <div class="brand-title">Generador de Planillas</div>
+          <div class="brand-sub" id="brand-sub">Municipalidad de Pachía</div>
+        </div>
+      </div>
+
+      <nav id="nav" class="nav">
+        <button class="nav-item" data-route="inicio">
+          <span class="nav-ico" data-icon="home"></span><span>Inicio</span>
+        </button>
+        <button class="nav-item" data-route="planillas">
+          <span class="nav-ico" data-icon="file-text"></span><span>Planillas</span>
+        </button>
+        <button class="nav-item" data-route="trabajadores">
+          <span class="nav-ico" data-icon="users"></span><span>Trabajadores</span>
+        </button>
+        <button class="nav-item" data-route="boletas">
+          <span class="nav-ico" data-icon="receipt"></span><span>Boletas</span>
+        </button>
+        <button class="nav-item" data-route="estadisticas">
+          <span class="nav-ico" data-icon="calculator"></span><span>Estadísticas</span>
+        </button>
+        <button class="nav-item" data-route="configuracion">
+          <span class="nav-ico" data-icon="settings"></span><span>Configuración</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div id="sidebar-version">Versión 1.0.0</div>
+        <div>Tus datos se guardan solo en esta PC.</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1 id="page-title">Inicio</h1>
+          <p id="page-subtitle">Resumen general del sistema</p>
+        </div>
+        <div id="topbar-actions" class="topbar-actions"></div>
+      </header>
+      <section id="view" class="view"></section>
+    </main>
+  </div>
+
+  <div id="modal-root"></div>
+  <div id="toast-root" class="toast-root"></div>
+  <div id="auth-overlay" class="auth-overlay hidden"></div>
+
+  <script src="js/util.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/views/dashboard.js"></script>
+  <script src="js/views/workers.js"></script>
+  <script src="js/views/planillas.js"></script>
+  <script src="js/views/boletas.js"></script>
+  <script src="js/views/stats.js"></script>
+  <script src="js/views/settings.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

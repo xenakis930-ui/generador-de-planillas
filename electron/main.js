@@ -1,0 +1,256 @@
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
+const path = require('path');
+const fs = require('fs');
+
+const store = require('./store');
+const { parsePlanillaFile } = require('./importers/planilla');
+const { parseWorkersFromBoletas } = require('./importers/boletas');
+const { generatePdfs, previewHTML } = require('./exporters/pdf');
+const { exportBoletasExcel } = require('./exporters/excel');
+
+// Permite ejecutar una instancia aislada con otra carpeta de datos
+// (por ejemplo, para pruebas sin tocar la información real).
+if (process.env.PLANILLAS_DATA_DIR) {
+  const dataDir = path.resolve(process.env.PLANILLAS_DATA_DIR);
+  try {
+    fs.mkdirSync(dataDir, { recursive: true });
+  } catch {
+    // si no se puede crear, Electron usará la carpeta habitual
+  }
+  app.setPath('userData', dataDir);
+}
+
+let mainWindow = null;
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 1100,
+    minHeight: 680,
+    show: false,
+    backgroundColor: '#f5f7fa',
+    title: 'Generador de Planillas y Boletas',
+    icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false
+    }
+  });
+
+  mainWindow.loadFile(path.join(__dirname, '..', 'src', 'index.html'));
+  mainWindow.once('ready-to-show', () => mainWindow.show());
+
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    const key = String(input.key || '').toLowerCase();
+    if (key === 'f5') {
+      mainWindow.reload();
+      event.preventDefault();
+    }
+    if (input.control && input.shift && key === 'i') {
+      mainWindow.webContents.toggleDevTools();
+      event.preventDefault();
+    }
+    if (key === 'f12') {
+      mainWindow.webContents.toggleDevTools();
+      event.preventDefault();
+    }
+  });
+
+  mainWindow.on('closed', () => { mainWindow = null; });
+}
+
+function showOpenDialog(options) {
+  return dialog.showOpenDialog(mainWindow, options);
+}
+
+function showSaveDialog(options) {
+  return dialog.showSaveDialog(mainWindow, options);
+}
+
+function initIpc() {
+  ipcMain.handle('app:info', () => ({
+    version: app.getVersion(),
+    name: app.getName(),
+    platform: process.platform,
+    dataDir: store.getDataDir(),
+    electron: process.versions.electron,
+    chrome: process.versions.chrome
+  }));
+
+  ipcMain.handle('data:load', () => store.loadData());
+  ipcMain.handle('data:save', (_e, data) => store.saveData(data));
+  ipcMain.handle('data:reset', () => store.resetData());
+  ipcMain.handle('data:openFolder', async () => {
+    const dir = store.getDataDir();
+    fs.mkdirSync(dir, { recursive: true });
+    await shell.openPath(dir);
+    return dir;
+  });
+  ipcMain.handle('data:openBackupsFolder', async () => {
+    const dir = store.getBackupsDir();
+    await shell.openPath(dir);
+    return dir;
+  });
+
+  ipcMain.handle('data:backup', async () => {
+    const date = new Date().toISOString().slice(0, 10);
+    const result = await showSaveDialog({
+      title: 'Guardar respaldo de datos',
+      defaultPath: path.join(app.getPath('documents'), `Respaldo_Planillas_${date}.json`),
+      filters: [{ name: 'Respaldo JSON', extensions: ['json'] }]
+    });
+    if (result.canceled || !result.filePath) return { canceled: true };
+    await store.backupTo(result.filePath);
+    return { filePath: result.filePath };
+  });
+
+  ipcMain.handle('data:restore', async () => {
+    const result = await showOpenDialog({
+      title: 'Seleccionar respaldo',
+      properties: ['openFile'],
+      filters: [{ name: 'Respaldo JSON', extensions: ['json'] }]
+    });
+    if (result.canceled || !result.filePaths.length) return { canceled: true };
+    const data = await store.restoreFrom(result.filePaths[0]);
+    return { data, filePath: result.filePaths[0] };
+  });
+
+  ipcMain.handle('file:toDataUrl', async (_e, filePath) => {
+    const data = fs.readFileSync(filePath);
+    const ext = path.extname(filePath).toLowerCase().replace('.', '') || 'png';
+    const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : `image/${ext}`;
+    return `data:${mime};base64,${data.toString('base64')}`;
+  });
+
+  ipcMain.handle('excel:importPlanilla', async () => {
+    const result = await showOpenDialog({
+      title: 'Seleccionar planilla de Excel',
+      properties: ['openFile'],
+      filters: [{ name: 'Excel', extensions: ['xlsx', 'xlsm'] }]
+    });
+    if (result.canceled || !result.filePaths.length) return { canceled: true };
+    const parsed = await parsePlanillaFile(result.filePaths[0]);
+    return { ...parsed, filePath: result.filePaths[0] };
+  });
+
+  ipcMain.handle('excel:importWorkers', async () => {
+    const result = await showOpenDialog({
+      title: 'Seleccionar archivo de boletas de Excel',
+      properties: ['openFile'],
+      filters: [{ name: 'Excel', extensions: ['xlsx', 'xlsm'] }]
+    });
+    if (result.canceled || !result.filePaths.length) return { canceled: true };
+    const parsed = await parseWorkersFromBoletas(result.filePaths[0]);
+    return { ...parsed, filePath: result.filePaths[0] };
+  });
+
+  ipcMain.handle('excel:importFolder', async () => {
+    const result = await showOpenDialog({
+      title: 'Seleccionar carpeta con planillas de Excel',
+      properties: ['openDirectory', 'createDirectory']
+    });
+    if (result.canceled || !result.filePaths.length) return { canceled: true };
+    const dir = result.filePaths[0];
+    const files = fs.readdirSync(dir)
+      .filter(name => /\.xlsx?$/i.test(name))
+      .map(name => path.join(dir, name))
+      .sort();
+    const parsed = [];
+    for (const file of files) {
+      try {
+        const r = await parsePlanillaFile(file);
+        parsed.push({ file, ok: true, ...r });
+      } catch (err) {
+        parsed.push({ file, ok: false, error: err && err.message ? err.message : 'Error al leer el archivo.' });
+      }
+    }
+    return { dir, files, parsed };
+  });
+
+  ipcMain.handle('pdf:preview', async (_e, { boletas, config, zoom }) => {
+    return previewHTML({ boletas, config, zoom });
+  });
+
+  ipcMain.handle('pdf:generate', async (_e, { boletas, config, mode, defaultFileName }) => {
+    const planillaNumero = boletas && boletas[0] ? boletas[0].planillaNumero : '';
+    if (mode === 'individual') {
+      const result = await showOpenDialog({
+        title: 'Seleccionar carpeta para las boletas PDF',
+        properties: ['openDirectory', 'createDirectory']
+      });
+      if (result.canceled || !result.filePaths.length) return { canceled: true };
+      return await generatePdfs({
+        boletas,
+        config,
+        output: { mode: 'individual', folderPath: result.filePaths[0] }
+      });
+    }
+
+    const result = await showSaveDialog({
+      title: 'Guardar boletas en PDF',
+      defaultPath: path.join(app.getPath('documents'), defaultFileName || `Boletas_${planillaNumero || 'planilla'}.pdf`),
+      filters: [{ name: 'PDF', extensions: ['pdf'] }]
+    });
+    if (result.canceled || !result.filePath) return { canceled: true };
+    return await generatePdfs({
+      boletas,
+      config,
+      output: { mode: 'combined', filePath: result.filePath }
+    });
+  });
+
+  ipcMain.handle('excel:export', async (_e, { boletas, config, planilla, defaultFileName }) => {
+    const numero = planilla && planilla.numero ? planilla.numero : (boletas && boletas[0] ? boletas[0].planillaNumero : '');
+    const result = await showSaveDialog({
+      title: 'Guardar boletas en Excel',
+      defaultPath: path.join(app.getPath('documents'), defaultFileName || `Boletas_${numero || 'planilla'}.xlsx`),
+      filters: [{ name: 'Excel', extensions: ['xlsx'] }]
+    });
+    if (result.canceled || !result.filePath) return { canceled: true };
+    return await exportBoletasExcel({
+      boletas,
+      config,
+      planilla,
+      filePath: result.filePath
+    });
+  });
+
+  ipcMain.handle('shell:openPath', async (_e, targetPath) => {
+    if (!targetPath) return { ok: false, error: 'Ruta vacía' };
+    if (!fs.existsSync(targetPath)) return { ok: false, error: 'El archivo no existe.' };
+    const error = await shell.openPath(targetPath);
+    return error ? { ok: false, error } : { ok: true };
+  });
+
+  ipcMain.handle('shell:showItem', async (_e, targetPath) => {
+    if (!targetPath || !fs.existsSync(targetPath)) return { ok: false };
+    shell.showItemInFolder(targetPath);
+    return { ok: true };
+  });
+}
+
+app.whenReady().then(() => {
+  app.setAppUserModelId('pe.munipachia.planillasboletas');
+  try {
+    Menu.setApplicationMenu(null);
+  } catch {
+    // en macOS se puede mantener el menú por defecto
+  }
+  initIpc();
+  createWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
