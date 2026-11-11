@@ -36,6 +36,7 @@ window.Views = window.Views || {};
         { label: 'Editar planilla', icon: 'edit', variant: 'btn-outline', onClick: () => App.navigate(`planillas/${planilla.id}`) },
         { label: 'Exportar Excel', icon: 'spreadsheet', variant: 'btn-outline', onClick: () => exportExcel(planilla.id) },
         { label: 'Vista previa', icon: 'eye', variant: 'btn-outline', onClick: () => openPreview(planilla.id) },
+        { label: 'Imprimir', icon: 'printer', variant: 'btn-outline', onClick: () => printBoletas(planilla.id) },
         { label: 'Generar PDF', icon: 'download', variant: 'btn-primary', onClick: () => openPdfModal(planilla.id) }
       ]);
     } else {
@@ -241,6 +242,7 @@ window.Views = window.Views || {};
     if (!numberDirty) return Promise.resolve();
     numberDirty = false;
     return State.save().catch(err => {
+      numberDirty = true;
       console.error(err);
       Util.toast('No se pudieron guardar los números de boleta.', 'error');
     });
@@ -250,10 +252,8 @@ window.Views = window.Views || {};
     clearTimeout(numberTimer);
     if (numberDirty) {
       numberDirty = false;
-      await State.save().catch(err => {
-        console.error(err);
-        Util.toast('No se pudieron guardar los números de boleta.', 'error');
-      });
+      try { await State.save(); }
+      catch (err) { numberDirty = true; console.error(err); Util.toast('No se pudieron guardar los números de boleta.', 'error'); }
     }
   }
 
@@ -353,6 +353,35 @@ window.Views = window.Views || {};
       if (modalRef.body.isConnected) {
         modalRef.body.innerHTML = `<div class="alert alert-error">${icon('x-circle')}<div>${esc(err && err.message ? err.message : 'No se pudo generar la vista previa.')}</div></div>`;
       }
+    }
+  }
+
+
+  async function printBoletas(planillaId) {
+    const planilla = State.planilla(planillaId);
+    if (!planilla) { Util.toast('La planilla ya no existe.', 'error'); return; }
+    if (!planilla.trabajadores.length) { Util.toast('La planilla no tiene trabajadores.', 'warn'); return; }
+    await flushNumberSave();
+    const workerTid = (window.Auth && Auth.isWorker()) ? (Auth.currentUser().trabajadorId || '') : '';
+    const viewPlanilla = workerTid ? Object.assign({}, planilla, { trabajadores: (planilla.trabajadores || []).filter(e => e.trabajadorId === workerTid) }) : planilla;
+    const boletas = State.buildBoletas(viewPlanilla);
+    try {
+      const html = await window.api.previewPdf({ boletas, config: State.config(), zoom: 1 });
+      const iframe = document.createElement('iframe');
+      iframe.style.position = 'fixed';
+      iframe.style.right = '0';
+      iframe.style.bottom = '0';
+      iframe.style.width = '0';
+      iframe.style.height = '0';
+      iframe.style.border = '0';
+      iframe.srcdoc = html;
+      document.body.appendChild(iframe);
+      iframe.onload = () => {
+        try { iframe.contentWindow.focus(); iframe.contentWindow.print(); } catch (e) { console.error(e); }
+        setTimeout(() => { if (iframe.parentNode) iframe.parentNode.removeChild(iframe); }, 1000);
+      };
+    } catch (err) {
+      Util.toast(err && err.message ? err.message : 'No se pudo imprimir.', 'error');
     }
   }
 

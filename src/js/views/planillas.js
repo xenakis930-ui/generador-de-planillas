@@ -317,7 +317,7 @@ window.Views = window.Views || {};
       }
 
       const entries = workers.map((item, index) => {
-        const { trabajador } = State.upsertTrabajador(item.trabajador || {}, { overwrite: false });
+        const { trabajador } = State.upsertTrabajador(item.trabajador || {}, { overwrite: true });
         const pw = item.planillaWorker || {};
         return {
           id: State.uid('item'),
@@ -456,7 +456,7 @@ window.Views = window.Views || {};
       if (!workers.length) { skipped++; failedNames.push(`${(r.file || '').split(/[\\/]/).pop()}: sin trabajadores detectados`); continue; }
 
       const entries = workers.map(item => {
-        const { trabajador } = State.upsertTrabajador(item.trabajador || {}, { overwrite: false });
+        const { trabajador } = State.upsertTrabajador(item.trabajador || {}, { overwrite: true });
         const pw = item.planillaWorker || {};
         return {
           id: State.uid('item'),

@@ -219,8 +219,8 @@ async function parsePlanillaFile(filePath) {
 
   const tipoGasto = findValueForLabel(grid, maxRow, maxCol, /TIPO DE GASTO/i);
   const regimenLaboral = findValueForLabel(grid, maxRow, maxCol, /R[EÉ]GIMEN LABORAL/i);
-  const meta = findValueForLabel(grid, maxRow, maxCol, /^META$/i) || findValueForLabel(grid, maxRow, maxCol, /META PRESUPUESTAL/i);
-  const rubro = findValueForLabel(grid, maxRow, maxCol, /^RUBRO$/i) || findValueForLabel(grid, maxRow, maxCol, /RUBRO DE FINANCIAMIENTO/i);
+  const meta = findValueForLabel(grid, maxRow, maxCol, /META/i) || findValueForLabel(grid, maxRow, maxCol, /META PRESUPUESTAL/i);
+  const rubro = findValueForLabel(grid, maxRow, maxCol, /RUBRO/i) || findValueForLabel(grid, maxRow, maxCol, /RUBRO DE FINANCIAMIENTO/i) || findValueForLabel(grid, maxRow, maxCol, /FUENTE/i);
   const unidadOrganica = findValueForLabel(grid, maxRow, maxCol, /UNIDAD ORG[AÁ]NICA/i);
 
   // Detectar columnas dinámicamente a partir del encabezado.
@@ -253,6 +253,14 @@ async function parsePlanillaFile(filePath) {
   const colTotalAporte = findCol(/TOTAL.*APORTE/i);
   const colNeto = findCol(/NETO/i);
   const colMeta = findCol(/META/i);
+  const colIngGroup = findCol(/INGRESO/i) || 10;
+  const colDescGroup = findCol(/DESCUENTO/i) || 12;
+  const colApoGroup = findCol(/APORTE/i) || 16;
+  const colNetoGroup = findCol(/NETO/i) || 18;
+  const descStart = colDescGroup;
+  const descEnd = colApoGroup - 1;
+  const apoStart = colApoGroup;
+  const apoEnd = colNetoGroup - 1;
 
   // Buscar filas de trabajadores
   const workerRows = [];
@@ -281,21 +289,52 @@ async function parsePlanillaFile(filePath) {
       const neto = colNeto ? (toNumber(grid[r] && grid[r][colNeto], 0) || (totalIngresos - totalDescuento)) : (totalIngresos - totalDescuento);
       if (totalIngresos === 0 && totalDescuento === 0 && totalAporte === 0) return;
 
-      const dni = cleanDni(findExtraValue(grid, maxRow, maxCol, /DNI/i, r, end) || '');
-      const fechaIngreso = parseDateValue(findExtraValue(grid, maxRow, maxCol, /F\.?\s*INGRESO|FECHA DE INGRESO/i, r, end));
+      let dniRaw = findExtraValue(grid, maxRow, maxCol, /DNI/i, r, end) || '';
+      // Si el valor viene pegado en la misma celda ("DNI Nº 42738954"), extraer los dígitos.
+      const dniCell = (() => {
+        for (let rr = r; rr <= end; rr++) {
+          for (let cc = 1; cc <= maxCol; cc++) {
+            const t = grid[rr] && grid[rr][cc];
+            if (t && /DNI/i.test(t)) return t;
+          }
+        }
+        return '';
+      })();
+      const dniMatch = String(dniCell).match(/DNI[^0-9]*(\d{6,})/i);
+      if (dniMatch) dniRaw = dniMatch[1];
+      const dni = cleanDni(dniRaw);
+      let fechaRaw = findExtraValue(grid, maxRow, maxCol, /F\.?\s*INGRESO|FECHA DE INGRESO/i, r, end) || '';
+      const fechaCell = (() => {
+        for (let rr = r; rr <= end; rr++) {
+          for (let cc = 1; cc <= maxCol; cc++) {
+            const t = grid[rr] && grid[rr][cc];
+            if (t && /F\.?\s*INGRESO|FECHA DE INGRESO/i.test(t)) return t;
+          }
+        }
+        return '';
+      })();
+      const fechaMatch = String(fechaCell).match(/(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})/);
+      if (fechaMatch) fechaRaw = fechaMatch[1];
+      const fechaIngreso = parseDateValue(fechaRaw);
 
       let descuentos = [];
-      for (const [lc, ac] of [[12,13],[14,15]]) {
-        const cand = collectConcepts(grid, r, end, lc, ac);
-        const sum = cand.reduce((a,b)=>a+b.importe,0);
-        if (cand.length && Math.abs(sum - totalDescuento) < 0.05) { descuentos = cand; break; }
+      outerD: for (let lc = descStart; lc < descEnd; lc++) {
+        for (let ac = lc + 1; ac <= descEnd; ac++) {
+          const cand = collectConcepts(grid, r, end, lc, ac);
+          if (!cand.length) continue;
+          const sum = cand.reduce((a,b)=>a+b.importe,0);
+          if (Math.abs(sum - totalDescuento) < 0.05) { descuentos = cand; break outerD; }
+        }
       }
       if (!descuentos.length && totalDescuento) descuentos = [{ concepto: 'DESCUENTOS', importe: totalDescuento }];
       let aportes = [];
-      for (const [lc, ac] of [[16,17],[19,20]]) {
-        const cand = collectConcepts(grid, r, end, lc, ac);
-        const sum = cand.reduce((a,b)=>a+b.importe,0);
-        if (cand.length && Math.abs(sum - totalAporte) < 0.05) { aportes = cand; break; }
+      outerA: for (let lc = apoStart; lc < apoEnd; lc++) {
+        for (let ac = lc + 1; ac <= apoEnd; ac++) {
+          const cand = collectConcepts(grid, r, end, lc, ac);
+          if (!cand.length) continue;
+          const sum = cand.reduce((a,b)=>a+b.importe,0);
+          if (Math.abs(sum - totalAporte) < 0.05) { aportes = cand; break outerA; }
+        }
       }
       if (!aportes.length && totalAporte) aportes = [{ concepto: 'APORTES', importe: totalAporte }];
       let ingresos = [];
@@ -358,14 +397,14 @@ async function parsePlanillaFile(filePath) {
       const fechaIngreso = parseDateValue(grid[16] && grid[16][4] || '');
       let descuentos = [];
       for (const [lc, ac] of [[12,13],[14,15]]) {
-        const cand = collectConcepts(grid, r, end, lc, ac);
+        const cand = collectConcepts(grid, 12, 16, lc, ac);
         const sum = cand.reduce((a,b)=>a+b.importe,0);
         if (cand.length && Math.abs(sum - totalDescuento) < 0.05) { descuentos = cand; break; }
       }
       if (!descuentos.length && totalDescuento) descuentos = [{ concepto: 'DESCUENTOS', importe: totalDescuento }];
       let aportes = [];
       for (const [lc, ac] of [[16,17],[19,20]]) {
-        const cand = collectConcepts(grid, r, end, lc, ac);
+        const cand = collectConcepts(grid, 12, 16, lc, ac);
         const sum = cand.reduce((a,b)=>a+b.importe,0);
         if (cand.length && Math.abs(sum - totalAporte) < 0.05) { aportes = cand; break; }
       }
@@ -402,6 +441,24 @@ async function parsePlanillaFile(filePath) {
       }
     });
   });
+
+  // Validaciones de negocio.
+  results.forEach(r => {
+    const t = r.totales || {};
+    if ((t.descuentos || 0) > (t.ingresos || 0) + 0.01) {
+      warnings.push(`Los descuentos de ${r.trabajador.nombres} superan los ingresos.`);
+    }
+    const calcNeto = Math.round(((t.ingresos || 0) - (t.descuentos || 0)) * 100) / 100;
+    if (Math.abs(calcNeto - (t.neto || 0)) > 0.05) {
+      warnings.push(`El neto de ${r.trabajador.nombres} no coincide con ingresos - descuentos.`);
+    }
+    if (!r.trabajador.dni) {
+      warnings.push(`No se detectó DNI para ${r.trabajador.nombres}.`);
+    }
+  });
+  const dnis = results.map(r => r.trabajador.dni).filter(Boolean);
+  const dup = dnis.filter((d, i) => dnis.indexOf(d) !== i);
+  if (dup.length) warnings.push(`DNI duplicado en la planilla: ${dup.join(', ')}.`);
 
   if (!results.length) {
     throw new Error('No se encontraron trabajadores en la planilla. Verifica que el archivo tenga la tabla de trabajadores.');
