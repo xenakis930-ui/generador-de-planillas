@@ -1,0 +1,45 @@
+name: Crear instalador de Windows
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "package.json"
+      - "package-lock.json"
+      - "electron/**"
+      - "src/**"
+      - "assets/**"
+      - ".github/workflows/build-windows.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm install --no-audit --no-fund
+
+      - name: Verificar JSZip
+        run: node -e "require('jszip'); console.log('JSZip disponible')"
+
+      - name: Generar instalador
+        run: npm run dist
+
+      - name: Publicar instalador como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: Generador-de-Planillas-Instalador-Windows
+          path: dist/*.exe
+          if-no-files-found: error
+          retention-days: 14
