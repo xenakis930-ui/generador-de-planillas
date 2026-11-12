@@ -5,6 +5,7 @@ window.App = (() => {
     planillas: { title: 'Planillas', subtitle: 'Crea, importa y administra las planillas de remuneraciones', view: () => window.Views.Planillas },
     trabajadores: { title: 'Trabajadores', subtitle: 'Datos que se usan en todas las boletas', view: () => window.Views.Workers },
     boletas: { title: 'Boletas de pago', subtitle: 'Revisa, genera y descarga las boletas', view: () => window.Views.Boletas },
+    plame: { title: 'PLAME', subtitle: 'Control de pagos por período', view: () => window.Views.Plame },
     estadisticas: { title: 'Estadísticas', subtitle: 'Resumen por período y totales del sistema', view: () => window.Views.Stats },
     configuracion: { title: 'Configuración', subtitle: 'Empresa, numeración, respaldos y preferencias', view: () => window.Views.Settings }
   };

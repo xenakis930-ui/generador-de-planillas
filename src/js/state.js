@@ -55,6 +55,10 @@ window.State = (() => {
         if (!entry.id) entry.id = Util.uid('item');
         entry.trabajadorId = String(entry.trabajadorId || '');
         entry.numeroBoleta = String(entry.numeroBoleta || '');
+        entry.fechaPagoAFP = String(entry.fechaPagoAFP || '');
+        entry.fechaPagoEssalud = String(entry.fechaPagoEssalud || '');
+        entry.fechaPagoOnp = String(entry.fechaPagoOnp || '');
+        entry.fechaPagoRenta = String(entry.fechaPagoRenta || '');
         entry.ingresos = ensureItems(entry.ingresos);
         entry.descuentos = ensureItems(entry.descuentos);
         entry.aportes = ensureItems(entry.aportes);

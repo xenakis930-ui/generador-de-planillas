@@ -7,6 +7,7 @@ const { parsePlanillaFile } = require('./importers/planilla');
 const { parseWorkersFromBoletas } = require('./importers/boletas');
 const { generatePdfs, previewHTML } = require('./exporters/pdf');
 const { exportBoletasExcel } = require('./exporters/excel');
+const { exportPlame } = require('./exporters/plame');
 
 // Permite ejecutar una instancia aislada con otra carpeta de datos
 // (por ejemplo, para pruebas sin tocar la información real).
@@ -220,6 +221,17 @@ function initIpc() {
       planilla,
       filePath: result.filePath
     });
+  });
+
+  ipcMain.handle('excel:exportPlame', async (_e, { planillas, mes, anio, defaultFileName }) => {
+    const result = await showSaveDialog({
+      title: 'Guardar reporte PLAME',
+      defaultPath: path.join(app.getPath('documents'), defaultFileName || `Reporte_PLAME_${mes}_${anio}.xlsx`),
+      filters: [{ name: 'Excel', extensions: ['xlsx'] }]
+    });
+    if (result.canceled || !result.filePath) return { canceled: true };
+    await exportPlame({ planillas, mes, anio, filePath: result.filePath });
+    return { filePath: result.filePath };
   });
 
   ipcMain.handle('shell:openPath', async (_e, targetPath) => {

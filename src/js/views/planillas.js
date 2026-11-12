@@ -28,6 +28,8 @@ window.Views = window.Views || {};
   function renderList(root) {
     App.setTitle('Planillas', 'Crea, importa y administra las planillas de remuneraciones');
     App.setActions([
+      { label: 'Boletas del mes', icon: 'receipt', variant: 'btn-outline', onClick: () => generateMonthBoletasFlow() },
+      { label: 'Reporte PLAME', icon: 'spreadsheet', variant: 'btn-outline', onClick: () => exportPlameFlow() },
       { label: 'Importar carpeta', icon: 'upload', variant: 'btn-outline', onClick: ({ button }) => importFolderFlow(button) },
       { label: 'Importar planilla', icon: 'upload', variant: 'btn-outline', onClick: ({ button }) => importFlow(button) },
       { label: 'Nueva planilla', icon: 'plus', variant: 'btn-primary', onClick: () => openCreate() }
@@ -90,6 +92,8 @@ window.Views = window.Views || {};
 
     const list = document.getElementById('planillas-list');
     list.addEventListener('click', (e) => {
+      const editMeta = e.target.closest('[data-edit-meta]');
+      if (editMeta) { openEditMeta(editMeta.dataset.editMeta); return; }
       const edit = e.target.closest('[data-edit-planilla]');
       if (edit) { App.navigate(`planillas/${edit.dataset.editPlanilla}`); return; }
       const boletas = e.target.closest('[data-boletas-planilla]');
@@ -170,6 +174,7 @@ window.Views = window.Views || {};
         <td>
           <div class="actions">
             <button type="button" class="btn btn-outline btn-xs" data-edit-planilla="${esc(p.id)}">${icon('edit')} Editar</button>
+            <button type="button" class="btn btn-ghost btn-xs" data-edit-meta="${esc(p.id)}" title="Editar datos generales">${icon('settings')} Datos</button>
             <button type="button" class="btn btn-outline btn-xs" data-boletas-planilla="${esc(p.id)}">${icon('receipt')} Boletas</button>
             <button type="button" class="btn btn-danger btn-xs" data-delete-planilla="${esc(p.id)}" title="Eliminar planilla">${icon('trash')}</button>
           </div>
@@ -515,6 +520,165 @@ window.Views = window.Views || {};
     App.refresh();
   }
 
+
+  async function exportPlameFlow() {
+    const now = new Date();
+    const body = `<div class="form-grid">
+      <div class="field"><label class="label">Mes</label><select id="plame-mes" class="select">${Util.monthOptions(now.getMonth() + 1)}</select></div>
+      <div class="field"><label class="label">Año</label><input id="plame-anio" class="input" type="number" min="2000" max="2100" value="${now.getFullYear()}"></div>
+      <div class="field span-2"><label class="label">Régimen laboral</label><select id="plame-regimen" class="select">
+        <option value="">Todos los regímenes</option>
+        ${Array.from(new Set(State.sortedPlanillas().map(p => p.regimenLaboral).filter(Boolean))).map(r => `<option value="${esc(r)}">${esc(r)}</option>`).join('')}
+      </select></div>
+    </div>`;
+    const modalRef = Util.modal({
+      title: 'Reporte PLAME (Control de pagos)',
+      subtitle: 'Genera un Excel con el formato de control de pagos para el mes seleccionado.',
+      size: 'md',
+      body,
+      actions: [
+        { label: 'Cancelar', variant: 'btn-ghost' },
+        {
+          label: 'Generar reporte', icon: 'download', variant: 'btn-primary',
+          onClick: async () => {
+            const mes = Number(document.getElementById('plame-mes').value);
+            const anio = Number(document.getElementById('plame-anio').value);
+            const regimen = document.getElementById('plame-regimen').value;
+            let planillas = State.sortedPlanillas().filter(p => Number(p.periodoMes) === mes && Number(p.periodoAnio) === anio);
+            if (regimen) planillas = planillas.filter(p => p.regimenLaboral === regimen);
+            if (!planillas.length) { Util.toast('No hay planillas para ese período.', 'warn'); return false; }
+            // Enriquecer entries con cálculos y nombres.
+            planillas.forEach(p => {
+              (p.trabajadores || []).forEach(e => {
+                e._calc = State.calcEntry(e);
+                const t = State.trabajador(e.trabajadorId);
+                e._nombre = t ? t.nombres : '';
+              });
+            });
+            const busy = Util.blocking('Generando reporte PLAME…');
+            try {
+              const result = await window.api.exportPlame({ planillas, mes, anio, defaultFileName: `Reporte_PLAME_${mes}_${anio}.xlsx` });
+              busy.close();
+              if (!result || result.canceled) return false;
+              Util.toast('Reporte PLAME generado.', 'success');
+              setTimeout(() => {
+                const list = result.filePath ? [result.filePath] : [];
+                if (list.length) window.api.openPath(list[0]);
+              }, 60);
+              return true;
+            } catch (err) {
+              busy.close();
+              Util.toast(err && err.message ? err.message : 'No se pudo generar el reporte.', 'error');
+              return false;
+            }
+          }
+        }
+      ]
+    });
+  }
+
+
+  async function generateMonthBoletasFlow() {
+    const now = new Date();
+    const body = `<div class="form-grid">
+      <div class="field"><label class="label">Mes</label><select id="mb-mes" class="select">${Util.monthOptions(now.getMonth() + 1)}</select></div>
+      <div class="field"><label class="label">Año</label><input id="mb-anio" class="input" type="number" min="2000" max="2100" value="${now.getFullYear()}"></div>
+    </div>
+    <p class="hint mt-2">Se generarán las boletas de todas las planillas del período seleccionado en un solo PDF.</p>`;
+    const modalRef = Util.modal({
+      title: 'Generar boletas del mes',
+      size: 'md',
+      body,
+      actions: [
+        { label: 'Cancelar', variant: 'btn-ghost' },
+        {
+          label: 'Generar', icon: 'download', variant: 'btn-primary',
+          onClick: async () => {
+            const mes = Number(document.getElementById('mb-mes').value);
+            const anio = Number(document.getElementById('mb-anio').value);
+            const planillas = State.sortedPlanillas().filter(p => Number(p.periodoMes) === mes && Number(p.periodoAnio) === anio);
+            if (!planillas.length) { Util.toast('No hay planillas para ese período.', 'warn'); return false; }
+            // Validar numeración.
+            for (const p of planillas) {
+              if (!p.trabajadores.length) continue;
+              const missing = State.missingNumbers(p);
+              if (missing.length) { Util.toast(`Falta N° de boleta en planilla ${p.numero}.`, 'warn'); return false; }
+              const conflicts = State.numberConflicts(p);
+              if (conflicts.length) { Util.toast(`Numeración repetida en planilla ${p.numero}.`, 'error'); return false; }
+            }
+            await flush();
+            let allBoletas = [];
+            planillas.forEach(p => {
+              const workerTid = (window.Auth && Auth.isWorker()) ? (Auth.currentUser().trabajadorId || '') : '';
+              const vp = workerTid ? Object.assign({}, p, { trabajadores: (p.trabajadores || []).filter(e => e.trabajadorId === workerTid) }) : p;
+              allBoletas = allBoletas.concat(State.buildBoletas(vp));
+            });
+            if (!allBoletas.length) { Util.toast('No hay boletas para generar.', 'warn'); return false; }
+            const busy = Util.blocking('Generando boletas del mes…');
+            try {
+              const result = await window.api.generatePdf({
+                boletas: allBoletas,
+                config: State.config(),
+                mode: 'combined',
+                defaultFileName: `Boletas_${mes}_${anio}.pdf`
+              });
+              busy.close();
+              if (!result || result.canceled) return false;
+              Util.toast(`${allBoletas.length} boleta(s) generada(s).`, 'success', 5000);
+              if (result.files && result.files.length) setTimeout(() => window.api.openPath(result.files[0]), 60);
+              return true;
+            } catch (err) {
+              busy.close();
+              Util.toast(err && err.message ? err.message : 'No se pudo generar el PDF.', 'error');
+              return false;
+            }
+          }
+        }
+      ]
+    });
+  }
+
+
+  async function openEditMeta(planillaId) {
+    const planilla = State.planilla(planillaId);
+    if (!planilla) return;
+    const body = `<form id="meta-form" autocomplete="off">
+      <div class="form-grid">
+        <div class="field"><label class="label">N° de planilla</label><input class="input" id="m-numero" value="${esc(planilla.numero)}"></div>
+        <div class="field"><label class="label">Régimen laboral</label><input class="input" id="m-regimen" value="${esc(planilla.regimenLaboral || '')}"></div>
+        <div class="field"><label class="label">Meta presupuestal</label><input class="input" id="m-meta" value="${esc(planilla.meta || '')}"></div>
+        <div class="field"><label class="label">Unidad orgánica</label><input class="input" id="m-unidad" value="${esc(planilla.unidadOrganica || '')}"></div>
+        <div class="field span-2"><label class="label">Rubro de financiamiento</label><input class="input" id="m-rubro" value="${esc(planilla.rubro || '')}"></div>
+        <div class="field span-2"><label class="label">Tipo de gasto</label><input class="input" id="m-tipo" value="${esc(planilla.tipoGasto || '')}"></div>
+      </div>
+    </form>`;
+    const modalRef = Util.modal({
+      title: 'Editar datos generales',
+      subtitle: `Planilla ${planilla.numero}`,
+      size: 'lg',
+      body,
+      actions: [
+        { label: 'Cancelar', variant: 'btn-ghost' },
+        {
+          label: 'Guardar', icon: 'save', variant: 'btn-primary',
+          onClick: async () => {
+            planilla.numero = String(document.getElementById('m-numero').value || '').trim() || planilla.numero;
+            planilla.regimenLaboral = String(document.getElementById('m-regimen').value || '').trim();
+            planilla.meta = String(document.getElementById('m-meta').value || '').trim();
+            planilla.unidadOrganica = String(document.getElementById('m-unidad').value || '').trim();
+            planilla.rubro = String(document.getElementById('m-rubro').value || '').trim();
+            planilla.tipoGasto = String(document.getElementById('m-tipo').value || '').trim();
+            planilla.actualizadoEn = new Date().toISOString();
+            await State.save();
+            Util.toast('Datos actualizados.', 'success');
+            App.refresh();
+            return true;
+          }
+        }
+      ]
+    });
+  }
+
   function entryField(entry, field, label, opts = {}) {
     const value = entry[field] === null || entry[field] === undefined ? '' : entry[field];
     return `<div class="field">
@@ -692,6 +856,7 @@ window.Views = window.Views || {};
           </div>
         </div>
 
+        <div class="stack">
         <div class="card summary-card" id="planilla-summary">
           <div class="summary-title">Resumen de la planilla</div>
           <div class="save-indicator" data-save-badge="saved">
@@ -713,6 +878,33 @@ window.Views = window.Views || {};
           </div>
           <div class="hint mt-2">Los cambios se guardan automáticamente en esta computadora.</div>
         </div>
+         <div class="card card-pad" id="plame-panel">
+           <div class="section-head">
+             <div>
+               <h2>Reporte PLAME</h2>
+               <p>Control de pagos del período (editable).</p>
+             </div>
+           </div>
+           <div class="table-wrap" style="max-height:260px">
+             <table class="data">
+               <thead><tr><th>Trabajador</th><th class="right">Neto</th><th>AFP (fecha)</th></tr></thead>
+               <tbody>
+                 ${planilla.trabajadores.map(e => {
+                   const t = State.trabajador(e.trabajadorId);
+                   const calc = State.calcEntry(e);
+                   return `<tr>
+                     <td class="truncate">${esc(t ? t.nombres : '')}</td>
+                     <td class="num">${esc(formatMoney(calc.neto))}</td>
+                     <td><input class="input input-sm" data-plame-field="fechaPagoAFP" data-entry-id="${esc(e.id)}" type="date" value="${esc(e.fechaPagoAFP || '')}"></td>
+                   </tr>`;
+                 }).join('')}
+               </tbody>
+             </table>
+           </div>
+           <div class="actions mt-2">
+             <button type="button" class="btn btn-outline btn-sm" id="plame-export">${icon('download')} Exportar PLAME</button>
+           </div>
+         </div>
       </div>
     </div>`;
 
@@ -762,6 +954,16 @@ window.Views = window.Views || {};
         const found = cardFor(entryFieldEl);
         if (!found) return;
         found.entry[entryFieldEl.dataset.entryField] = entryFieldEl.value;
+        planilla.actualizadoEn = new Date().toISOString();
+        scheduleSave();
+        return;
+      }
+
+      const plameFieldEl = e.target.closest('[data-plame-field]');
+      if (plameFieldEl) {
+        const entry = planilla.trabajadores.find(en => en.id === plameFieldEl.dataset.entryId);
+        if (!entry) return;
+        entry[plameFieldEl.dataset.plameField] = plameFieldEl.value;
         planilla.actualizadoEn = new Date().toISOString();
         scheduleSave();
         return;
@@ -843,6 +1045,10 @@ window.Views = window.Views || {};
       if (e.target.closest('#summary-excel')) {
         await flush();
         window.Views.Boletas.exportExcel(planilla.id);
+      }
+      if (e.target.closest('#plame-export')) {
+        await flush();
+        exportPlameFlow();
       }
     });
 
