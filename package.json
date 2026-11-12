@@ -13,7 +13,8 @@
     "dist": "electron-builder --win nsis"
   },
   "dependencies": {
-    "exceljs": "^4.4.0"
+    "exceljs": "^4.4.0",
+    "jszip": "^3.10.1"
   },
   "devDependencies": {
     "electron": "^33.2.1",
@@ -29,6 +30,7 @@
       "electron/**/*",
       "src/**/*",
       "assets/**/*",
+      "node_modules/**/*",
       "package.json"
     ],
     "win": {
