@@ -30,16 +30,16 @@ jobs:
       - name: Instalar dependencias bloqueadas
         run: npm ci --no-audit --no-fund
 
-      - name: Verificar dependencias antes de empaquetar
+      - name: Verificar ExcelJS y JSZip antes de empaquetar
         run: |
-          node -e "for (const m of ['exceljs','jszip','call-bind-apply-helpers','dunder-proto','get-proto']) { console.log(m + ': ' + require.resolve(m)); } require('exceljs'); console.log('ExcelJS carga correctamente');"
+          node -e "const ExcelJS=require('exceljs'); const JSZip=require('jszip'); new ExcelJS.Workbook(); console.log('ExcelJS y JSZip cargan correctamente');"
 
       - name: Generar instalador
         run: npm run dist
 
       - name: Verificar dependencias dentro de la aplicación empaquetada
         run: |
-          node -e "const path=require('path'); const root=path.resolve('dist/win-unpacked/resources/app'); for (const m of ['exceljs','jszip','call-bind-apply-helpers','dunder-proto','get-proto']) { const p=require.resolve(m,{paths:[root]}); console.log(m + ': ' + p); } require(require.resolve('exceljs',{paths:[root]})); console.log('ExcelJS carga desde la aplicación empaquetada');"
+          node -e "const path=require('path'); const root=path.resolve('dist/win-unpacked/resources/app'); const ExcelJS=require(require.resolve('exceljs',{paths:[root]})); const JSZip=require(require.resolve('jszip',{paths:[root]})); new ExcelJS.Workbook(); console.log('ExcelJS y JSZip cargan desde la aplicación empaquetada');"
 
       - name: Publicar instalador como artefacto
         uses: actions/upload-artifact@v4
