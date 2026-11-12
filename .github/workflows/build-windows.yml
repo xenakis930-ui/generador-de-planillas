@@ -1,0 +1,57 @@
+name: Crear instalador de Windows
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "package.json"
+      - "package-lock.json"
+      - "electron/**"
+      - "src/**"
+      - "assets/**"
+      - ".github/workflows/build-windows.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Instalar dependencias bloqueadas
+        run: npm ci --no-audit --no-fund
+
+      - name: Verificar ExcelJS y JSZip antes de empaquetar
+        run: |
+          node -e "const ExcelJS=require('exceljs'); const JSZip=require('jszip'); new ExcelJS.Workbook(); console.log('ExcelJS y JSZip cargan correctamente');"
+
+      - name: Generar instalador
+        run: npm run dist
+
+      - name: Prueba aislada de lectura y escritura Excel
+        shell: pwsh
+        run: |
+          $source = Join-Path $PWD "dist/win-unpacked/resources/app"
+          $isolated = Join-Path $env:RUNNER_TEMP "planillas-app-isolated"
+          if (!(Test-Path $source)) { throw "No existe la carpeta empaquetada: $source" }
+          if (Test-Path $isolated) { Remove-Item $isolated -Recurse -Force }
+          Copy-Item $source $isolated -Recurse
+          Write-Host "Prueba aislada desde: $isolated"
+          node -e "const path=require('path'); const root=process.argv[1]; const ExcelJS=require(path.join(root,'node_modules','exceljs')); const JSZip=require(path.join(root,'node_modules','jszip')); (async()=>{ const wb=new ExcelJS.Workbook(); const ws=wb.addWorksheet('Prueba'); ws.addRow(['DNI','Trabajador','Neto']); ws.addRow(['12345678','PRUEBA',1500.50]); const buffer=await wb.xlsx.writeBuffer(); if(!buffer.length) throw new Error('No se generó XLSX'); const readback=new ExcelJS.Workbook(); await readback.xlsx.load(buffer); const value=readback.getWorksheet('Prueba').getCell('B2').value; if(value!=='PRUEBA') throw new Error('La lectura XLSX no conservó los datos: '+value); console.log('OK: escritura y lectura XLSX desde copia aislada; bytes='+buffer.length); console.log('OK: JSZip carga desde copia aislada'); })().catch(e=>{console.error(e);process.exit(1)});" $isolated
+
+      - name: Publicar instalador como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: Generador-de-Planillas-Instalador-Windows
+          path: dist/*.exe
+          if-no-files-found: error
+          retention-days: 14
