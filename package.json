@@ -52,6 +52,12 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Generador de Planillas"
     },
-    "asar": false
+    "asar": false,
+    "extraResources": [
+      {
+        "from": "node_modules/call-bind-apply-helpers",
+        "to": "app/node_modules/call-bind-apply-helpers"
+      }
+    ]
   }
 }
