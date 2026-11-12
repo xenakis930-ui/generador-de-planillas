@@ -5,8 +5,9 @@ const path = require('path');
 function r2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
 function findConcept(items, keyword) {
   const k = String(keyword || '').toUpperCase();
-  const item = (items || []).find(it => String(it.concepto || '').toUpperCase().includes(k));
-  return item ? r2(item.importe) : '';
+  const matches = (items || []).filter(it => String(it.concepto || '').toUpperCase().includes(k));
+  if (!matches.length) return '';
+  return r2(matches.reduce((a, b) => a + (Number(b.importe) || 0), 0));
 }
 
 function exportPlame({ planillas, mes, anio, filePath }) {
@@ -74,7 +75,7 @@ function exportPlame({ planillas, mes, anio, filePath }) {
         p.regimenLaboral || '',
         mesNombre,
         r2(aportes),
-        r2(descuentos),
+        '',
         entry.fechaPagoAFP || '', r2(afp),
         entry.fechaPagoEssalud || '', r2(essalud),
         entry.fechaPagoOnp || '', r2(onp),

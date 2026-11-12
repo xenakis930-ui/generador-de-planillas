@@ -84,7 +84,8 @@ window.Views = window.Views || {};
       App.refresh();
     });
 
-    root.addEventListener('change', (e) => {
+    if (!root._plameBound) {
+      root.addEventListener('change', (e) => {
       const inp = e.target.closest('[data-plame-entry]');
       if (!inp) return;
       const planilla = State.planilla(inp.dataset.planillaId);
@@ -95,6 +96,8 @@ window.Views = window.Views || {};
       planilla.actualizadoEn = new Date().toISOString();
       State.save().catch(err => console.error(err));
     });
+    root._plameBound = true;
+  }
   }
 
   async function exportPlameFlow() {
