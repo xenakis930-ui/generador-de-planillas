@@ -37,7 +37,7 @@ jobs:
       - name: Generar instalador
         run: npm run dist
 
-      - name: Aislar aplicación empaquetada y verificar dependencias
+      - name: Probar ExcelJS desde copia aislada del paquete
         shell: pwsh
         run: |
           $source = Join-Path $PWD "dist/win-unpacked/resources/app"
@@ -45,8 +45,8 @@ jobs:
           if (!(Test-Path $source)) { throw "No existe la carpeta empaquetada: $source" }
           if (Test-Path $isolated) { Remove-Item $isolated -Recurse -Force }
           Copy-Item $source $isolated -Recurse
-          Write-Host "Verificando desde una copia aislada: $isolated"
-          node -e "const path=require('path'); const root=process.argv[1]; for (const m of ['exceljs','jszip','call-bind-apply-helpers','dunder-proto','get-proto']) { const p=require.resolve(m,{paths:[root]}); console.log(m + ': ' + p); } const ExcelJS=require(require.resolve('exceljs',{paths:[root]})); const JSZip=require(require.resolve('jszip',{paths:[root]})); new ExcelJS.Workbook(); console.log('Dependencias cargan desde copia aislada');" $isolated
+          Write-Host "Prueba aislada desde: $isolated"
+          node -e "const path=require('path'); const root=process.argv[1]; const ExcelJS=require(path.join(root,'node_modules','exceljs')); const JSZip=require(path.join(root,'node_modules','jszip')); const wb=new ExcelJS.Workbook(); wb.xlsx.writeBuffer().then(buf=>{if(!buf || !buf.length) throw new Error('ExcelJS no generó XLSX'); console.log('OK: ExcelJS generó XLSX desde la copia aislada; bytes='+buf.length); console.log('OK: JSZip cargó desde la copia aislada');}).catch(e=>{console.error(e);process.exit(1)});" $isolated
 
       - name: Publicar instalador como artefacto
         uses: actions/upload-artifact@v4
