@@ -40,7 +40,7 @@ function exportPlame({ planillas, mes, anio, filePath }) {
   subRow.alignment = { horizontal: 'center', vertical: 'middle' };
   ws.addRow([]);
   ws.addRow(headers);
-  const headerRow = ws.getRow(1);
+  const headerRow = ws.getRow(5);
   headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
   headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F3864' } };
   headerRow.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
@@ -73,12 +73,12 @@ function exportPlame({ planillas, mes, anio, filePath }) {
         entry._nombre || '',
         p.regimenLaboral || '',
         mesNombre,
-        r2(aportes || descuentos),
-        r2(aportes || descuentos),
-        '', r2(afp),
-        '', r2(essalud),
-        '', r2(onp),
-        '', r2(renta),
+        r2(aportes),
+        r2(descuentos),
+        entry.fechaPagoAFP || '', r2(afp),
+        entry.fechaPagoEssalud || '', r2(essalud),
+        entry.fechaPagoOnp || '', r2(onp),
+        entry.fechaPagoRenta || '', r2(renta),
         r2(neto)
       ]);
     row.eachCell((cell, colNumber) => {
