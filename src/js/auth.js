@@ -25,20 +25,20 @@ window.Auth = (() => {
     if (a.lockedUntil && now < a.lockedUntil) {
       throw new Error('Demasiados intentos. Intenta más tarde.');
     }
-    const hash = await hashPassword(password, u.salt);
-    if (hash !== u.passwordHash) {
+    try {
+      const res = await window.api.login(username, password);
+      attempts[username] = { count: 0, lockedUntil: 0 };
+      currentUser = u;
+      State.setCurrentUser(u);
+      State.audit('login', `Inicio de sesión`, u);
+      try { await State.save(); } catch {}
+      return u;
+    } catch (err) {
       a.count = (a.count || 0) + 1;
       if (a.count >= 5) { a.lockedUntil = now + 5 * 60 * 1000; a.count = 0; }
       attempts[username] = a;
-      throw new Error('Contraseña incorrecta.');
+      throw err;
     }
-    attempts[username] = { count: 0, lockedUntil: 0 };
-    currentUser = u;
-    State.setCurrentUser(u);
-    try { await window.api.setCurrentUser({ username: u.username, role: u.role }); } catch {}
-    State.audit('login', `Inicio de sesión`, u);
-    try { await State.save(); } catch {}
-    return u;
   }
 
   async function logout() {
@@ -48,7 +48,7 @@ window.Auth = (() => {
     }
     currentUser = null;
     State.setCurrentUser(null);
-    try { await window.api.clearCurrentUser(); } catch {}
+    try { await window.api.logout(); } catch {}
   }
 
   function isAdmin() { return !!currentUser && currentUser.role === 'admin'; }

@@ -84,12 +84,27 @@ function initIpc() {
       throw new Error('No autorizado: se requiere cuenta de administrador.');
     }
   }
+  function requireAuth() {
+    if (!currentUser) throw new Error('No autorizado: inicia sesión.');
+  }
 
-  ipcMain.handle('auth:setCurrentUser', (_e, user) => {
-    currentUser = user && user.username ? { username: user.username, role: user.role || 'worker' } : null;
-    return { ok: true };
+  const crypto = require('crypto');
+  function hashPasswordMain(password, salt) {
+    return crypto.createHash('sha256').update(String(salt || '') + String(password || '')).digest('hex');
+  }
+
+  ipcMain.handle('auth:login', (_e, { username, password }) => {
+    const data = store.loadData();
+    const u = (data.usuarios || []).find(x => String(x.username || '').trim().toLowerCase() === String(username || '').trim().toLowerCase());
+    if (!u || u.activo === false) throw new Error('Usuario no encontrado o inactivo.');
+    const hash = hashPasswordMain(password, u.salt);
+    if (hash !== u.passwordHash) throw new Error('Contraseña incorrecta.');
+    currentUser = { username: u.username, role: u.role || 'worker' };
+    try { store.audit && store.audit('login', 'Inicio de sesión', u); } catch {}
+    store.saveData(data);
+    return { username: u.username, role: u.role || 'worker' };
   });
-  ipcMain.handle('auth:clearCurrentUser', () => {
+  ipcMain.handle('auth:logout', () => {
     currentUser = null;
     return { ok: true };
   });
