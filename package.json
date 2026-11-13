@@ -62,6 +62,26 @@
       {
         "from": "node_modules/es-abstract-get",
         "to": "app/node_modules/es-abstract-get"
+      },
+      {
+        "from": "node_modules/jszip",
+        "to": "app/node_modules/jszip"
+      },
+      {
+        "from": "node_modules/lie",
+        "to": "app/node_modules/lie"
+      },
+      {
+        "from": "node_modules/pako",
+        "to": "app/node_modules/pako"
+      },
+      {
+        "from": "node_modules/readable-stream",
+        "to": "app/node_modules/readable-stream"
+      },
+      {
+        "from": "node_modules/setimmediate",
+        "to": "app/node_modules/setimmediate"
       }
     ]
   }
