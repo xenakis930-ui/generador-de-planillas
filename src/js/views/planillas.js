@@ -298,6 +298,7 @@ window.Views = window.Views || {};
   async function importFlow(button) {
     if (button) button.disabled = true;
     let busy = null;
+    let originalState = null;
     try {
       busy = Util.blocking('Selecciona y leyendo la planilla de Excel…');
       const result = await window.api.importPlanilla();
@@ -335,6 +336,8 @@ window.Views = window.Views || {};
         if (!ok) return;
       }
 
+      // Conservar el estado antes de modificar trabajadores o planillas.
+      originalState = Util.clone(State.get());
       const entries = workers.map((item, index) => {
         const { trabajador } = State.upsertTrabajador(item.trabajador || {}, { preserveExisting: true });
         const pw = item.planillaWorker || {};
@@ -376,6 +379,10 @@ window.Views = window.Views || {};
       App.navigate(`planillas/${planilla.id}`);
     } catch (err) {
       console.error(err);
+      if (originalState) {
+        State.setData(originalState);
+        try { await State.save(); } catch (restoreError) { console.error('No se pudo restaurar el estado tras fallar la importación:', restoreError); }
+      }
       Util.toast(err && err.message ? err.message : 'No se pudo importar la planilla.', 'error', 8000);
     } finally {
       if (busy) busy.close();
