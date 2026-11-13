@@ -19,7 +19,9 @@ function cleanDni(value) {
   const text = String(value || '').trim();
   const digits = text.replace(/\D/g, '');
   if (!digits) return text;
-  return digits.length <= 8 ? digits.padStart(8, '0') : digits;
+  // No inventar ceros para completar un DNI incompleto: debe revisarse en origen.
+  if (digits.length < 8) return digits;
+  return digits;
 }
 
 function cellText(ws, row, col) {
