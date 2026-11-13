@@ -179,6 +179,7 @@ window.State = (() => {
   function updateTrabajador(id, payload = {}) {
     const t = trabajador(id);
     if (!t) throw new Error('El trabajador ya no existe.');
+    if (options.preserveExisting) return { trabajador: existing, created: false, unchanged: true };
     const fields = [
       'dni', 'nombres', 'fechaIngreso', 'regimenPensionario', 'cussp',
       'regimenLaboral', 'situacion', 'condicion', 'cargo', 'jornadaLaboral',
