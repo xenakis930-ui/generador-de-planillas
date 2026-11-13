@@ -270,7 +270,8 @@ window.Views = window.Views || {};
           </table>
         </div>
       </div>
-    ` : '') + '';
+
+     ` : '') + '';
 
     bindUploads();
     bindDataActions();
@@ -427,6 +428,26 @@ window.Views = window.Views || {};
       }
     });
 
+    const excBtn = document.createElement('button');
+    excBtn.type = 'button';
+    excBtn.className = 'btn btn-outline btn-sm';
+    excBtn.textContent = 'Editar excepciones';
+    excBtn.addEventListener('click', async () => {
+      const cfg = State.config();
+      const current = JSON.stringify(cfg.excepcionesCondicionLaboral || [], null, 2);
+      const val = prompt('Excepciones (JSON):', current);
+      if (val === null) return;
+      try {
+        cfg.excepcionesCondicionLaboral = JSON.parse(val || '[]');
+        await State.save();
+        Util.toast('Excepciones guardadas.', 'success');
+      } catch (e) {
+        Util.toast('JSON inválido.', 'error');
+      }
+    });
+    const dataBox = document.querySelector('.data-box');
+    if (dataBox) dataBox.appendChild(excBtn);
+
     const reset = document.getElementById('btn-reset');
     if (reset) reset.addEventListener('click', async () => {
       const ok = await Util.confirm({
@@ -493,8 +514,9 @@ window.Views = window.Views || {};
       if (password.length < 4) { Util.toast('La contraseña debe tener al menos 4 caracteres.', 'warn'); return; }
       if (State.findUsuario(username)) { Util.toast('Ese usuario ya existe.', 'warn'); return; }
       try {
-        const hash = await Auth.hashPassword(password);
-        State.addUsuario({ username, passwordHash: hash, role, trabajadorId, activo: true });
+        const salt = Auth.generateSalt ? Auth.generateSalt() : '';
+        const hash = await Auth.hashPassword(password, salt);
+        State.addUsuario({ username, passwordHash: hash, salt, role, trabajadorId, activo: true });
         State.audit('usuario-creado', `Usuario ${username} (${role}) creado`);
         await State.save();
         Util.toast('Usuario creado.', 'success');
@@ -587,6 +609,17 @@ window.Views = window.Views || {};
 
     cfg.planillaDefaults = cfg.planillaDefaults || {};
     cfg.planillaDefaults.tipoGasto = val('cfg-tipo-gasto');
+
+    // Excepciones de condición laboral
+    const excEl = document.getElementById('cfg-excepciones');
+    if (excEl) {
+      try {
+        cfg.excepcionesCondicionLaboral = JSON.parse(excEl.value || '[]');
+      } catch (e) {
+        Util.toast('El JSON de excepciones no es válido. No se guardó.', 'error');
+        return false;
+      }
+    }
     cfg.planillaDefaults.regimenLaboral = val('cfg-regimen-laboral');
     cfg.planillaDefaults.meta = val('cfg-meta');
     cfg.planillaDefaults.unidadOrganica = val('cfg-unidad');

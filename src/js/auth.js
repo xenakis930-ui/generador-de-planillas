@@ -2,19 +2,37 @@
 window.Auth = (() => {
   let currentUser = null;
 
-  async function hashPassword(password) {
-    const enc = new TextEncoder().encode(String(password || ''));
+  function generateSalt() {
+    const arr = new Uint8Array(16);
+    crypto.getRandomValues(arr);
+    return Array.from(arr).map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+  async function hashPassword(password, salt) {
+    const s = salt || '';
+    const enc = new TextEncoder().encode(s + String(password || ''));
     const buf = await crypto.subtle.digest('SHA-256', enc);
     return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
   }
 
   function currentUserFn() { return currentUser; }
 
+  const attempts = {};
   async function login(username, password) {
     const u = State.findUsuario(username);
     if (!u || u.activo === false) throw new Error('Usuario no encontrado o inactivo.');
-    const hash = await hashPassword(password);
-    if (hash !== u.passwordHash) throw new Error('Contraseña incorrecta.');
+    const now = Date.now();
+    const a = attempts[username] || { count: 0, lockedUntil: 0 };
+    if (a.lockedUntil && now < a.lockedUntil) {
+      throw new Error('Demasiados intentos. Intenta más tarde.');
+    }
+    const hash = await hashPassword(password, u.salt);
+    if (hash !== u.passwordHash) {
+      a.count = (a.count || 0) + 1;
+      if (a.count >= 5) { a.lockedUntil = now + 5 * 60 * 1000; a.count = 0; }
+      attempts[username] = a;
+      throw new Error('Contraseña incorrecta.');
+    }
+    attempts[username] = { count: 0, lockedUntil: 0 };
     currentUser = u;
     State.setCurrentUser(u);
     State.audit('login', `Inicio de sesión`, u);
@@ -58,8 +76,9 @@ window.Auth = (() => {
       if (p1.length < 4) { Util.toast('La contraseña debe tener al menos 4 caracteres.', 'warn'); return; }
       if (p1 !== p2) { Util.toast('Las contraseñas no coinciden.', 'warn'); return; }
       try {
-        const hash = await hashPassword(p1);
-        const u = State.addUsuario({ username, passwordHash: hash, role: 'admin', activo: true });
+        const salt = generateSalt();
+        const hash = await hashPassword(p1, salt);
+        const u = State.addUsuario({ username, passwordHash: hash, salt, role: 'admin', activo: true });
         currentUser = u;
         State.setCurrentUser(u);
         State.audit('setup', 'Creación de administrador inicial', u);
@@ -115,6 +134,7 @@ window.Auth = (() => {
 
   return {
     hashPassword,
+    generateSalt,
     login,
     logout,
     currentUser: currentUserFn,

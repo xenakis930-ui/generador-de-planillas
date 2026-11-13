@@ -35,6 +35,12 @@ function defaultData() {
   return {
     version: 1,
     config: {
+      excepcionesCondicionLaboral: [
+        { nombre: 'MILAGROS SUCSO', condicion: 'Servidor público permanente' },
+        { nombre: 'ISIDORA CASTILLO', condicion: 'Servidor público permanente' },
+        { nombre: 'TERESA CHAMBILLA', condicion: 'Servidor público permanente' },
+        { nombre: 'VERONICA PAMPA', condicion: 'Respuesta judicial con sentencia definitiva' }
+      ],
       empresa: {
         nombre: 'MUNICIPALIDAD DISTRITAL DE PACHÍA',
         ruc: '20142438365',
@@ -95,13 +101,20 @@ function loadData() {
     return validateData(JSON.parse(raw));
   } catch (err) {
     if (fs.existsSync(file)) {
+      // Crear copia de recuperación con fecha y hora.
+      try {
+        const backups = getBackupsDir();
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+        fs.copyFileSync(file, path.join(backups, `data.damaged.${stamp}.json`));
+      } catch {}
       // Intentar con el respaldo antes de rendirse
       try {
         const backup = fs.readFileSync(getBackupFile(), 'utf8');
         const data = validateData(JSON.parse(backup));
         return data;
       } catch {
-        // continuar con datos por defecto
+        // No sobrescribir el archivo dañado; conservar el original y lanzar error.
+        throw new Error('El archivo de datos está dañado y no se pudo recuperar. Restaura un respaldo manualmente desde Configuración.');
       }
     }
     const data = defaultData();

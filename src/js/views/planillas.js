@@ -448,235 +448,96 @@ window.Views = window.Views || {};
     }
   }
 
+
   async function processImport(selected) {
-    let busy = Util.blocking('Importando planillas…');
-    let imported = 0, failed = 0, skipped = 0;
-    let firstError = '';
+    // 1. Leer y analizar todos los archivos (sin guardar).
+    const candidates = [];
     const failedNames = [];
-    const importedNumbers = [];
     for (const r of selected) {
-      if (!r || !r.ok) { failed++; failedNames.push(`${(r && r.file ? r.file.split(/[\\/]/).pop() : 'archivo')}: ${r && r.error ? r.error : 'Error desconocido'}`); if (!firstError) firstError = r && r.error ? r.error : 'Error desconocido'; continue; }
+      if (!r || !r.ok) { failedNames.push(`${(r && r.file ? r.file.split(/[\\/]/).pop() : 'archivo')}: ${r && r.error ? r.error : 'Error desconocido'}`); continue; }
       const dataPlanilla = r.planilla || {};
       const workers = r.trabajadores || [];
-      if (!workers.length) { skipped++; failedNames.push(`${(r.file || '').split(/[\\/]/).pop()}: sin trabajadores detectados`); continue; }
-
-      const entries = workers.map(item => {
-        const { trabajador } = State.upsertTrabajador(item.trabajador || {}, { overwrite: true });
-        const pw = item.planillaWorker || {};
-        return {
-          id: State.uid('item'),
-          trabajadorId: trabajador.id,
-          numeroBoleta: String(dataPlanilla.numero || ''),
-          diasLaborados: pw.diasLaborados === undefined || pw.diasLaborados === null ? '' : pw.diasLaborados,
-          diasNoLaborados: pw.diasNoLaborados === undefined || pw.diasNoLaborados === null ? '' : pw.diasNoLaborados,
-          periodoVacacional: pw.periodoVacacional || '',
-          diasSubsidiados: pw.diasSubsidiados === undefined || pw.diasSubsidiados === null ? '' : pw.diasSubsidiados,
-          ingresos: Array.isArray(pw.ingresos) && pw.ingresos.length ? Util.clone(pw.ingresos) : [{ concepto: 'REMUNERACIÓN', importe: 0 }],
-          descuentos: Array.isArray(pw.descuentos) ? Util.clone(pw.descuentos) : [],
-          aportes: Array.isArray(pw.aportes) ? Util.clone(pw.aportes) : [],
-          observaciones: pw.observaciones || ''
-        };
-      });
-
-      const planilla = State.createPlanilla({
-        numero: dataPlanilla.numero,
-        periodoMes: dataPlanilla.periodoMes,
-        periodoAnio: dataPlanilla.periodoAnio,
-        fechaEmision: dataPlanilla.fechaEmision,
-        tipoGasto: dataPlanilla.tipoGasto,
-        regimenLaboral: dataPlanilla.regimenLaboral,
-        meta: dataPlanilla.meta,
-        rubro: dataPlanilla.rubro,
-        unidadOrganica: dataPlanilla.unidadOrganica,
-        observaciones: dataPlanilla.observaciones,
-        trabajadores: entries
-      });
-      State.addPlanilla(planilla);
-      importedNumbers.push(planilla.numero || '(sin número)');
-      imported++;
+      if (!workers.length) { failedNames.push(`${(r.file || '').split(/[\\/]/).pop()}: sin trabajadores detectados`); continue; }
+      // Detectar duplicados de número de planilla.
+      const dup = State.planillaNumberExists(dataPlanilla.numero);
+      candidates.push({ r, dataPlanilla, workers, dup });
     }
 
-    await State.save();
-    busy.close(); busy = null;
-    const totalProblems = failed + skipped;
-    Util.toast(`Importación terminada: ${imported} planilla(s) importada(s)${totalProblems ? `, ${totalProblems} con problemas` : ''}.`, imported ? 'success' : 'warn', 6000);
-    if (importedNumbers.length) {
-      Util.modal({
-        title: `Planillas importadas (${importedNumbers.length})`,
-        size: 'lg',
-        body: `<p class="modal-text">Se importaron ${importedNumbers.length} planilla(s).</p>
-          <ul class="file-list" style="max-height:260px;overflow:auto">${importedNumbers.map(n => `<li>${esc(n)}</li>`).join('')}</ul>`,
-        actions: [{ label: 'Cerrar', variant: 'btn-ghost' }]
-      });
+    // 2. Detectar duplicados entre los seleccionados.
+    const seenNumbers = new Set();
+    const duplicates = [];
+    candidates.forEach(c => {
+      if (seenNumbers.has(c.dataPlanilla.numero)) duplicates.push(c.dataPlanilla.numero);
+      seenNumbers.add(c.dataPlanilla.numero);
+    });
+
+    // 3. Mostrar resumen y pedir confirmación.
+    const summary = `Archivos válidos: ${candidates.length}\\nArchivos con problemas: ${failedNames.length}\\nDuplicados de número: ${duplicates.length > 0 ? duplicates.join(', ') : 'ninguno'}`;
+    const ok = await Util.confirm({
+      title: 'Confirmar importación',
+      html: `<p class="modal-text">${esc(summary).replace(/\\n/g, '<br>')}</p>${failedNames.length ? `<ul class="file-list">${failedNames.slice(0,5).map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}`,
+      confirmLabel: 'Importar',
+      cancelLabel: 'Cancelar'
+    });
+    if (!ok) return;
+
+    // 4. Guardar (transaccional: si falla, no se guarda nada).
+    let busy = Util.blocking('Importando planillas…');
+    let imported = 0;
+    const importedNumbers = [];
+    try {
+      for (const c of candidates) {
+        const entries = c.workers.map(item => {
+          const { trabajador } = State.upsertTrabajador(item.trabajador || {}, { overwrite: true });
+          const pw = item.planillaWorker || {};
+          return {
+            id: State.uid('item'),
+            trabajadorId: trabajador.id,
+            numeroBoleta: String(c.dataPlanilla.numero || ''),
+            diasLaborados: pw.diasLaborados === undefined || pw.diasLaborados === null ? '' : pw.diasLaborados,
+            diasNoLaborados: pw.diasNoLaborados === undefined || pw.diasNoLaborados === null ? '' : pw.diasNoLaborados,
+            periodoVacacional: pw.periodoVacacional || '',
+            diasSubsidiados: pw.diasSubsidiados === undefined || pw.diasSubsidiados === null ? '' : pw.diasSubsidiados,
+            ingresos: Array.isArray(pw.ingresos) && pw.ingresos.length ? Util.clone(pw.ingresos) : [{ concepto: 'REMUNERACIÓN', importe: 0 }],
+            descuentos: Array.isArray(pw.descuentos) ? Util.clone(pw.descuentos) : [],
+            aportes: Array.isArray(pw.aportes) ? Util.clone(pw.aportes) : [],
+            observaciones: pw.observaciones || ''
+          };
+        });
+        const planilla = State.createPlanilla({
+          numero: c.dataPlanilla.numero,
+          periodoMes: c.dataPlanilla.periodoMes,
+          periodoAnio: c.dataPlanilla.periodoAnio,
+          fechaEmision: c.dataPlanilla.fechaEmision,
+          tipoGasto: c.dataPlanilla.tipoGasto,
+          regimenLaboral: c.dataPlanilla.regimenLaboral,
+          meta: c.dataPlanilla.meta,
+          rubro: c.dataPlanilla.rubro,
+          unidadOrganica: c.dataPlanilla.unidadOrganica,
+          observaciones: c.dataPlanilla.observaciones,
+          trabajadores: entries
+        });
+        State.addPlanilla(planilla);
+        importedNumbers.push(planilla.numero || '(sin número)');
+        imported++;
+      }
+      await State.save();
+      busy.close(); busy = null;
+      Util.toast(`Importación terminada: ${imported} planilla(s) importada(s).`, 'success', 6000);
+      if (importedNumbers.length) {
+        Util.modal({
+          title: `Planillas importadas (${importedNumbers.length})`,
+          size: 'lg',
+          body: `<ul class="file-list" style="max-height:260px;overflow:auto">${importedNumbers.map(n => `<li>${esc(n)}</li>`).join('')}</ul>`,
+          actions: [{ label: 'Cerrar', variant: 'btn-ghost' }]
+        });
+      }
+      App.refresh();
+    } catch (err) {
+      busy.close(); busy = null;
+      console.error(err);
+      Util.toast(err && err.message ? err.message : 'No se pudo importar.', 'error', 8000);
     }
-    if (failedNames.length) {
-      Util.modal({
-        title: 'Archivos con problemas',
-        size: 'lg',
-        body: `<ul class="file-list">${failedNames.map(n => `<li>${esc(n)}</li>`).join('')}</ul>`,
-        actions: [{ label: 'Cerrar', variant: 'btn-ghost' }]
-      });
-    }
-    App.refresh();
-  }
-
-
-  async function exportPlameFlow() {
-    const now = new Date();
-    const body = `<div class="form-grid">
-      <div class="field"><label class="label">Mes</label><select id="plame-mes" class="select">${Util.monthOptions(now.getMonth() + 1)}</select></div>
-      <div class="field"><label class="label">Año</label><input id="plame-anio" class="input" type="number" min="2000" max="2100" value="${now.getFullYear()}"></div>
-      <div class="field span-2"><label class="label">Régimen laboral</label><select id="plame-regimen" class="select">
-        <option value="">Todos los regímenes</option>
-        ${Array.from(new Set(State.sortedPlanillas().map(p => p.regimenLaboral).filter(Boolean))).map(r => `<option value="${esc(r)}">${esc(r)}</option>`).join('')}
-      </select></div>
-    </div>`;
-    const modalRef = Util.modal({
-      title: 'Reporte PLAME (Control de pagos)',
-      subtitle: 'Genera un Excel con el formato de control de pagos para el mes seleccionado.',
-      size: 'md',
-      body,
-      actions: [
-        { label: 'Cancelar', variant: 'btn-ghost' },
-        {
-          label: 'Generar reporte', icon: 'download', variant: 'btn-primary',
-          onClick: async () => {
-            const mes = Number(document.getElementById('plame-mes').value);
-            const anio = Number(document.getElementById('plame-anio').value);
-            const regimen = document.getElementById('plame-regimen').value;
-            let planillas = State.sortedPlanillas().filter(p => Number(p.periodoMes) === mes && Number(p.periodoAnio) === anio);
-            if (regimen) planillas = planillas.filter(p => p.regimenLaboral === regimen);
-            if (!planillas.length) { Util.toast('No hay planillas para ese período.', 'warn'); return false; }
-            // Enriquecer entries con cálculos y nombres.
-            planillas.forEach(p => {
-              (p.trabajadores || []).forEach(e => {
-                e._calc = State.calcEntry(e);
-                const t = State.trabajador(e.trabajadorId);
-                e._nombre = t ? t.nombres : '';
-              });
-            });
-            const busy = Util.blocking('Generando reporte PLAME…');
-            try {
-              const result = await window.api.exportPlame({ planillas, mes, anio, defaultFileName: `Reporte_PLAME_${mes}_${anio}.xlsx` });
-              busy.close();
-              if (!result || result.canceled) return false;
-              Util.toast('Reporte PLAME generado.', 'success');
-              setTimeout(() => {
-                const list = result.filePath ? [result.filePath] : [];
-                if (list.length) window.api.openPath(list[0]);
-              }, 60);
-              return true;
-            } catch (err) {
-              busy.close();
-              Util.toast(err && err.message ? err.message : 'No se pudo generar el reporte.', 'error');
-              return false;
-            }
-          }
-        }
-      ]
-    });
-  }
-
-
-  async function generateMonthBoletasFlow() {
-    const now = new Date();
-    const body = `<div class="form-grid">
-      <div class="field"><label class="label">Mes</label><select id="mb-mes" class="select">${Util.monthOptions(now.getMonth() + 1)}</select></div>
-      <div class="field"><label class="label">Año</label><input id="mb-anio" class="input" type="number" min="2000" max="2100" value="${now.getFullYear()}"></div>
-    </div>
-    <p class="hint mt-2">Se generarán las boletas de todas las planillas del período seleccionado en un solo PDF.</p>`;
-    const modalRef = Util.modal({
-      title: 'Generar boletas del mes',
-      size: 'md',
-      body,
-      actions: [
-        { label: 'Cancelar', variant: 'btn-ghost' },
-        {
-          label: 'Generar', icon: 'download', variant: 'btn-primary',
-          onClick: async () => {
-            const mes = Number(document.getElementById('mb-mes').value);
-            const anio = Number(document.getElementById('mb-anio').value);
-            const planillas = State.sortedPlanillas().filter(p => Number(p.periodoMes) === mes && Number(p.periodoAnio) === anio);
-            if (!planillas.length) { Util.toast('No hay planillas para ese período.', 'warn'); return false; }
-            // Validar numeración.
-            for (const p of planillas) {
-              if (!p.trabajadores.length) continue;
-              const missing = State.missingNumbers(p);
-              if (missing.length) { Util.toast(`Falta N° de boleta en planilla ${p.numero}.`, 'warn'); return false; }
-              const conflicts = State.numberConflicts(p);
-              if (conflicts.length) { Util.toast(`Numeración repetida en planilla ${p.numero}.`, 'error'); return false; }
-            }
-            await flush();
-            let allBoletas = [];
-            planillas.forEach(p => {
-              const workerTid = (window.Auth && Auth.isWorker()) ? (Auth.currentUser().trabajadorId || '') : '';
-              const vp = workerTid ? Object.assign({}, p, { trabajadores: (p.trabajadores || []).filter(e => e.trabajadorId === workerTid) }) : p;
-              allBoletas = allBoletas.concat(State.buildBoletas(vp));
-            });
-            if (!allBoletas.length) { Util.toast('No hay boletas para generar.', 'warn'); return false; }
-            const busy = Util.blocking('Generando boletas del mes…');
-            try {
-              const result = await window.api.generatePdf({
-                boletas: allBoletas,
-                config: State.config(),
-                mode: 'combined',
-                defaultFileName: `Boletas_${mes}_${anio}.pdf`
-              });
-              busy.close();
-              if (!result || result.canceled) return false;
-              Util.toast(`${allBoletas.length} boleta(s) generada(s).`, 'success', 5000);
-              if (result.files && result.files.length) setTimeout(() => window.api.openPath(result.files[0]), 60);
-              return true;
-            } catch (err) {
-              busy.close();
-              Util.toast(err && err.message ? err.message : 'No se pudo generar el PDF.', 'error');
-              return false;
-            }
-          }
-        }
-      ]
-    });
-  }
-
-
-  async function openEditMeta(planillaId) {
-    const planilla = State.planilla(planillaId);
-    if (!planilla) return;
-    const body = `<form id="meta-form" autocomplete="off">
-      <div class="form-grid">
-        <div class="field"><label class="label">N° de planilla</label><input class="input" id="m-numero" value="${esc(planilla.numero)}"></div>
-        <div class="field"><label class="label">Régimen laboral</label><input class="input" id="m-regimen" value="${esc(planilla.regimenLaboral || '')}"></div>
-        <div class="field"><label class="label">Meta presupuestal</label><input class="input" id="m-meta" value="${esc(planilla.meta || '')}"></div>
-        <div class="field"><label class="label">Unidad orgánica</label><input class="input" id="m-unidad" value="${esc(planilla.unidadOrganica || '')}"></div>
-        <div class="field span-2"><label class="label">Rubro de financiamiento</label><input class="input" id="m-rubro" value="${esc(planilla.rubro || '')}"></div>
-        <div class="field span-2"><label class="label">Tipo de gasto</label><input class="input" id="m-tipo" value="${esc(planilla.tipoGasto || '')}"></div>
-      </div>
-    </form>`;
-    const modalRef = Util.modal({
-      title: 'Editar datos generales',
-      subtitle: `Planilla ${planilla.numero}`,
-      size: 'lg',
-      body,
-      actions: [
-        { label: 'Cancelar', variant: 'btn-ghost' },
-        {
-          label: 'Guardar', icon: 'save', variant: 'btn-primary',
-          onClick: async () => {
-            planilla.numero = String(document.getElementById('m-numero').value || '').trim() || planilla.numero;
-            planilla.regimenLaboral = String(document.getElementById('m-regimen').value || '').trim();
-            planilla.meta = String(document.getElementById('m-meta').value || '').trim();
-            planilla.unidadOrganica = String(document.getElementById('m-unidad').value || '').trim();
-            planilla.rubro = String(document.getElementById('m-rubro').value || '').trim();
-            planilla.tipoGasto = String(document.getElementById('m-tipo').value || '').trim();
-            planilla.actualizadoEn = new Date().toISOString();
-            await State.save();
-            Util.toast('Datos actualizados.', 'success');
-            App.refresh();
-            return true;
-          }
-        }
-      ]
-    });
   }
 
   function entryField(entry, field, label, opts = {}) {

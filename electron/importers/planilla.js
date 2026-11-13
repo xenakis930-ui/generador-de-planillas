@@ -207,9 +207,7 @@ async function parsePlanillaFile(filePath) {
     if (hit) ({ mes, anio } = parsePeriodo(hit.text));
   }
   if (!mes) {
-    mes = new Date().getMonth() + 1;
-    anio = anio || new Date().getFullYear();
-    warnings.push('No se pudo detectar el mes en la planilla. Se usó el mes actual.');
+    throw new Error('No se pudo detectar el mes en la planilla. Indica el período manualmente.');
   }
   if (!anio) anio = new Date().getFullYear();
   if (!numero) {
@@ -425,22 +423,6 @@ async function parsePlanillaFile(filePath) {
       });
     }
   }
-
-  // Excepciones de condición laboral (servidores públicos permanentes y respuesta judicial).
-  const EXCEPCIONES_CONDICION = [
-    { nombre: 'MILAGROS SUCSO', condicion: 'Servidor público permanente' },
-    { nombre: 'ISIDORA CASTILLO', condicion: 'Servidor público permanente' },
-    { nombre: 'TERESA CHAMBILLA', condicion: 'Servidor público permanente' },
-    { nombre: 'VERONICA PAMPA', condicion: 'Respuesta judicial con sentencia definitiva' }
-  ];
-  results.forEach(r => {
-    const norm = normalizeHeader(r.trabajador.nombres || '');
-    EXCEPCIONES_CONDICION.forEach(ex => {
-      if (norm.includes(normalizeHeader(ex.nombre))) {
-        r.trabajador.condicionLaboral = ex.condicion;
-      }
-    });
-  });
 
   // Validaciones de negocio.
   results.forEach(r => {

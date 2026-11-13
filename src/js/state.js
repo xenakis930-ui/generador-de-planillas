@@ -14,6 +14,17 @@ window.State = (() => {
       }));
   }
 
+  function applyExcepcionesCondicion(t) {
+    if (!t || !t.nombres) return;
+    const norm = Util.normalizeText(t.nombres);
+    const excepciones = (data.config && data.config.excepcionesCondicionLaboral) || [];
+    excepciones.forEach(ex => {
+      if (norm.includes(Util.normalizeText(ex.nombre || ''))) {
+        t.condicionLaboral = ex.condicion || t.condicionLaboral;
+      }
+    });
+  }
+
   function normalizeData() {
     if (!data || typeof data !== 'object') {
       data = { config: {}, trabajadores: [], planillas: [], boletasEmitidas: [] };
@@ -37,12 +48,12 @@ window.State = (() => {
       t.nombres = String(t.nombres || '').trim();
       t.activo = t.activo !== false;
       const norm = Util.normalizeText(t.nombres || '');
-      if (norm.includes('MILAGROS SUCSO') || norm.includes('ISIDORA CASTILLO') || norm.includes('TERESA CHAMBILLA')) {
-        t.condicionLaboral = 'Servidor público permanente';
-      }
-      if (norm.includes('VERONICA PAMPA')) {
-        t.condicionLaboral = 'Respuesta judicial con sentencia definitiva';
-      }
+      const excepciones = (data.config && data.config.excepcionesCondicionLaboral) || [];
+      excepciones.forEach(ex => {
+        if (norm.includes(Util.normalizeText(ex.nombre || ''))) {
+          t.condicionLaboral = ex.condicion || t.condicionLaboral;
+        }
+      });
     });
 
     data.planillas.forEach(p => {
@@ -125,6 +136,7 @@ window.State = (() => {
     if (cleanDni) {
       const byDni = data.trabajadores.find(t => String(t.dni || '').replace(/\D/g, '') === cleanDni);
       if (byDni) return byDni;
+      return null;
     }
     const normName = Util.normalizeText(nombres);
     if (normName) {
@@ -153,6 +165,7 @@ window.State = (() => {
       creadoEn: new Date().toISOString()
     };
     data.trabajadores.push(t);
+    applyExcepcionesCondicion(t);
     return t;
   }
 
@@ -190,12 +203,16 @@ window.State = (() => {
       }
     });
     if (options.overwrite && 'activo' in payload) existing.activo = payload.activo !== false;
+    applyExcepcionesCondicion(existing);
     return { trabajador: existing, created: false };
   }
 
   function removeTrabajador(id) {
-    const i = data.trabajadores.findIndex(t => t.id === id);
-    if (i !== -1) data.trabajadores.splice(i, 1);
+    const t = trabajador(id);
+    if (!t) return;
+    // Baja lógica para proteger referencias históricas.
+    t.activo = false;
+    t.actualizadoEn = new Date().toISOString();
   }
 
   function workerPlanillaCount(id) {
@@ -224,6 +241,7 @@ window.State = (() => {
       id: Util.uid('user'),
       username: String(payload.username || '').trim(),
       passwordHash: String(payload.passwordHash || ''),
+      salt: String(payload.salt || ''),
       role: payload.role === 'worker' ? 'worker' : 'admin',
       trabajadorId: payload.trabajadorId || '',
       activo: payload.activo !== false,

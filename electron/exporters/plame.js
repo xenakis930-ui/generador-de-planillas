@@ -3,9 +3,12 @@ const fs = require('fs');
 const path = require('path');
 
 function r2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
-function findConcept(items, keyword) {
-  const k = String(keyword || '').toUpperCase();
-  const matches = (items || []).filter(it => String(it.concepto || '').toUpperCase().includes(k));
+function findConcept(items, keywords) {
+  const ks = Array.isArray(keywords) ? keywords : [keywords];
+  const matches = (items || []).filter(it => {
+    const c = String(it.concepto || '').toUpperCase();
+    return ks.some(k => c.includes(String(k).toUpperCase()));
+  });
   if (!matches.length) return '';
   return r2(matches.reduce((a, b) => a + (Number(b.importe) || 0), 0));
 }
@@ -65,10 +68,10 @@ function exportPlame({ planillas, mes, anio, filePath }) {
       const neto = t.neto || 0;
       const descItems = entry.descuentos || [];
       const apoItems = entry.aportes || [];
-      const afp = findConcept(apoItems, 'AFP') || findConcept(descItems, 'AFP');
-      const essalud = findConcept(apoItems, 'ESSALUD') || findConcept(descItems, 'ESSALUD');
-      const onp = findConcept(descItems, 'ONP') || findConcept(apoItems, 'ONP');
-      const renta = findConcept(descItems, 'RENTA');
+      const afp = findConcept(apoItems, ['AFP']) || findConcept(descItems, ['AFP', 'PENSIÓN', 'PENSION']);
+      const essalud = findConcept(apoItems, ['ESSALUD', 'E SALUD']) || findConcept(descItems, ['ESSALUD']);
+      const onp = findConcept(descItems, ['ONP']) || findConcept(apoItems, ['ONP']);
+      const renta = findConcept(descItems, ['RENTA', '5TA', 'QUINTA']);
       const row = ws.addRow([
         idx++,
         entry._nombre || '',
