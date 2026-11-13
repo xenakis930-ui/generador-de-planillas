@@ -312,6 +312,20 @@ window.Views = window.Views || {};
         return;
       }
 
+      const seenDnis = new Set();
+      for (const item of workers) {
+        const dni = String(item.trabajador && item.trabajador.dni || '').replace(/\D/g, '');
+        if (dni.length !== 8) {
+          Util.toast('Importación cancelada: cada trabajador debe tener un DNI válido de 8 dígitos.', 'error', 8000);
+          return;
+        }
+        if (seenDnis.has(dni)) {
+          Util.toast('Importación cancelada: el archivo contiene DNI duplicados.', 'error', 8000);
+          return;
+        }
+        seenDnis.add(dni);
+      }
+
       if (State.planillaNumberExists(dataPlanilla.numero)) {
         const ok = await Util.confirm({
           title: 'Número de planilla repetido',
@@ -481,12 +495,20 @@ window.Views = window.Views || {};
     });
     if (!ok) return;
 
-    // 4. Guardar (transaccional: si falla, no se guarda nada).
+    // 4. Preparar un snapshot para revertir el estado en memoria si falla el guardado.
+    const originalState = Util.clone(State.get());
     let busy = Util.blocking('Importando planillas…');
     let imported = 0;
     const importedNumbers = [];
     try {
       for (const c of candidates) {
+        const localDnis = new Set();
+        for (const item of c.workers) {
+          const dni = String(item.trabajador && item.trabajador.dni || '').replace(/\D/g, '');
+          if (dni.length !== 8) throw new Error('Importación cancelada: hay trabajadores sin DNI válido de 8 dígitos.');
+          if (localDnis.has(dni)) throw new Error('Importación cancelada: hay DNI duplicados dentro de una planilla.');
+          localDnis.add(dni);
+        }
         const entries = c.workers.map(item => {
           const { trabajador } = State.upsertTrabajador(item.trabajador || {}, { preserveExisting: true });
           const pw = item.planillaWorker || {};
@@ -534,6 +556,7 @@ window.Views = window.Views || {};
       }
       App.refresh();
     } catch (err) {
+      State.setData(originalState);
       busy.close(); busy = null;
       console.error(err);
       Util.toast(err && err.message ? err.message : 'No se pudo importar.', 'error', 8000);
