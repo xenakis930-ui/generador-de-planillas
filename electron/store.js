@@ -228,6 +228,9 @@ function backupTo(destPath) {
   if (!fs.existsSync(file)) {
     throw new Error('Todavía no hay datos para respaldar.');
   }
+  // Validar antes de copiar.
+  const data = loadData();
+  if (!data) throw new Error('Los datos no son válidos.');
   fs.copyFileSync(file, destPath);
   return destPath;
 }

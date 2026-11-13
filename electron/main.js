@@ -22,6 +22,7 @@ if (process.env.PLANILLAS_DATA_DIR) {
 }
 
 let mainWindow = null;
+let currentUser = null;
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -78,6 +79,21 @@ function showSaveDialog(options) {
 }
 
 function initIpc() {
+  function requireAdmin() {
+    if (!currentUser || currentUser.role !== 'admin') {
+      throw new Error('No autorizado: se requiere cuenta de administrador.');
+    }
+  }
+
+  ipcMain.handle('auth:setCurrentUser', (_e, user) => {
+    currentUser = user && user.username ? { username: user.username, role: user.role || 'worker' } : null;
+    return { ok: true };
+  });
+  ipcMain.handle('auth:clearCurrentUser', () => {
+    currentUser = null;
+    return { ok: true };
+  });
+
   ipcMain.handle('app:info', () => ({
     version: app.getVersion(),
     name: app.getName(),
@@ -88,8 +104,8 @@ function initIpc() {
   }));
 
   ipcMain.handle('data:load', () => store.loadData());
-  ipcMain.handle('data:save', (_e, data) => store.saveData(data));
-  ipcMain.handle('data:reset', () => store.resetData());
+  ipcMain.handle('data:save', (_e, data) => { if (!currentUser) throw new Error('No autorizado.'); return store.saveData(data); });
+  ipcMain.handle('data:reset', () => { requireAdmin(); return store.resetData(); });
   ipcMain.handle('data:openFolder', async () => {
     const dir = store.getDataDir();
     fs.mkdirSync(dir, { recursive: true });
@@ -103,6 +119,7 @@ function initIpc() {
   });
 
   ipcMain.handle('data:backup', async () => {
+    requireAdmin();
     const date = new Date().toISOString().slice(0, 10);
     const result = await showSaveDialog({
       title: 'Guardar respaldo de datos',
@@ -115,6 +132,7 @@ function initIpc() {
   });
 
   ipcMain.handle('data:restore', async () => {
+    requireAdmin();
     const result = await showOpenDialog({
       title: 'Seleccionar respaldo',
       properties: ['openFile'],

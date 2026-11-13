@@ -94,6 +94,7 @@ function cleanDni(value) {
   const text = String(value || '').trim();
   const digits = text.replace(/\D/g, '');
   if (!digits) return text;
+  if (digits.length < 8) return digits;
   return digits.length <= 8 ? digits.padStart(8, '0') : digits;
 }
 
@@ -209,7 +210,13 @@ async function parsePlanillaFile(filePath) {
   if (!mes) {
     throw new Error('No se pudo detectar el mes en la planilla. Indica el período manualmente.');
   }
-  if (!anio) anio = new Date().getFullYear();
+  if (!anio) {
+    const ym = (planillaText || titleText || '').match(/(20\\d{2})/);
+    if (ym) anio = Number(ym[1]);
+  }
+  if (!anio) {
+    throw new Error('No se pudo detectar el año en la planilla. Indica el período manualmente.');
+  }
   if (!numero) {
     numero = `${pad(1, 4)}-${anio}`;
     warnings.push('No se pudo detectar el N° de planilla. Se sugirió uno; puedes cambiarlo.');

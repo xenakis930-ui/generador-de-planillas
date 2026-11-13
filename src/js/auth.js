@@ -35,18 +35,20 @@ window.Auth = (() => {
     attempts[username] = { count: 0, lockedUntil: 0 };
     currentUser = u;
     State.setCurrentUser(u);
+    try { await window.api.setCurrentUser({ username: u.username, role: u.role }); } catch {}
     State.audit('login', `Inicio de sesión`, u);
     try { await State.save(); } catch {}
     return u;
   }
 
-  function logout() {
+  async function logout() {
     if (currentUser) {
       State.audit('logout', `Cierre de sesión`, currentUser);
-      State.save().catch(() => {});
+      try { await State.save(); } catch {}
     }
     currentUser = null;
     State.setCurrentUser(null);
+    try { await window.api.clearCurrentUser(); } catch {}
   }
 
   function isAdmin() { return !!currentUser && currentUser.role === 'admin'; }
