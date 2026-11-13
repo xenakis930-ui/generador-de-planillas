@@ -131,25 +131,32 @@ window.State = (() => {
     return data.trabajadores.find(t => t.id === id) || null;
   }
 
-  function findTrabajador({ dni, nombres }) {
+  function findTrabajador({ dni, nombres } = {}) {
     const cleanDni = String(dni || '').replace(/\D/g, '');
-    if (cleanDni) {
-      const byDni = data.trabajadores.find(t => String(t.dni || '').replace(/\D/g, '') === cleanDni);
-      if (byDni) return byDni;
-      return null;
+    const normName = Util.normalizeText(nombres || '');
+    // La identidad se resuelve por DNI. El nombre solo confirma la coincidencia;
+    // nunca se utiliza como identificador alternativo.
+    if (!cleanDni) return null;
+    if (cleanDni.length !== 8) {
+      throw new Error('DNI inválido: debe contener exactamente 8 dígitos.');
     }
-    const normName = Util.normalizeText(nombres);
-    if (normName) {
-      const byName = data.trabajadores.find(t => Util.normalizeText(t.nombres) === normName);
-      if (byName) return byName;
+    const byDni = data.trabajadores.find(t => String(t.dni || '').replace(/\D/g, '') === cleanDni);
+    if (!byDni) return null;
+    if (normName && Util.normalizeText(byDni.nombres) !== normName) {
+      throw new Error('El DNI ya está registrado con un nombre diferente. Revisa la identidad antes de continuar.');
     }
-    return null;
+    return byDni;
   }
 
   function addTrabajador(payload = {}) {
+    const dni = String(payload.dni || '').replace(/\D/g, '');
+    if (dni && dni.length !== 8) throw new Error('DNI inválido: debe contener exactamente 8 dígitos.');
+    if (dni && data.trabajadores.some(x => String(x.dni || '').replace(/\D/g, '') === dni)) {
+      throw new Error('Ya existe un trabajador registrado con ese DNI.');
+    }
     const t = {
       id: Util.uid('trab'),
-      dni: String(payload.dni || '').trim(),
+      dni: dni,
       nombres: String(payload.nombres || '').trim(),
       fechaIngreso: payload.fechaIngreso || '',
       regimenPensionario: String(payload.regimenPensionario || '').trim(),
