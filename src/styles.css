@@ -445,3 +445,115 @@ h1, h2, h3, h4 { letter-spacing: -0.02em; font-weight: 600; }
   .sidebar, .topbar { display: none; }
   .view { padding: 0; }
 }
+
+/* ==========================================================================
+   Pulido tipográfico y de navegación
+   Se conserva Inter local para que la interfaz funcione sin conexión.
+   ========================================================================== */
+:root {
+  --font: "Inter", "SF Pro Display", "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+}
+
+body {
+  font-size: 14px;
+  letter-spacing: -0.005em;
+  text-rendering: optimizeLegibility;
+}
+
+.brand-title {
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.nav {
+  gap: 5px;
+}
+
+.nav-item {
+  min-height: 42px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: #c6ccd5;
+  transition: background .16s ease, color .16s ease, transform .16s ease;
+}
+
+.nav-item:hover {
+  background: rgba(255, 255, 255, .075);
+  color: #fff;
+  transform: translateX(2px);
+}
+
+.nav-item.active {
+  background: linear-gradient(110deg, #294878, #1f3864);
+  color: #fff;
+  box-shadow: inset 3px 0 0 #a9bfdf, 0 3px 10px rgba(0, 0, 0, .14);
+  font-weight: 700;
+}
+
+.nav-item.active svg {
+  opacity: 1;
+}
+
+.sidebar-footer {
+  font-size: 11px;
+}
+
+.topbar-title h1 {
+  font-weight: 700;
+  letter-spacing: -.025em;
+}
+
+.section-head h2,
+.hero-content h2,
+.modal-head h3,
+.empty h3 {
+  font-weight: 700;
+}
+
+.btn {
+  font-weight: 600;
+}
+
+.btn-primary,
+.btn-danger {
+  font-weight: 650;
+}
+
+.label,
+.tab,
+.pick-name,
+.recent-title {
+  font-weight: 600;
+}
+
+.data th {
+  font-weight: 700;
+  letter-spacing: .045em;
+}
+
+.strong,
+.worker-name,
+.worker-neto,
+.summary-row .val,
+.summary-total {
+  font-weight: 700;
+}
+
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 3px solid rgba(75, 112, 169, .42);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
