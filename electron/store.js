@@ -35,12 +35,6 @@ function defaultData() {
   return {
     version: 1,
     config: {
-      excepcionesCondicionLaboral: [
-        { nombre: 'MILAGROS SUCSO', condicion: 'Servidor público permanente' },
-        { nombre: 'ISIDORA CASTILLO', condicion: 'Servidor público permanente' },
-        { nombre: 'TERESA CHAMBILLA', condicion: 'Servidor público permanente' },
-        { nombre: 'VERONICA PAMPA', condicion: 'Respuesta judicial con sentencia definitiva' }
-      ],
       empresa: {
         nombre: 'MUNICIPALIDAD DISTRITAL DE PACHÍA',
         ruc: '20142438365',
@@ -94,32 +88,63 @@ function validateData(raw) {
   return merged;
 }
 
+function readDataFile(file) {
+  const raw = fs.readFileSync(file, 'utf8');
+  return validateData(JSON.parse(raw));
+}
+
+function quarantineCorruptFile(file) {
+  if (!fs.existsSync(file)) return '';
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const quarantined = path.join(getDataDir(), `data.corrupt-${stamp}.json`);
+  fs.copyFileSync(file, quarantined);
+  return quarantined;
+}
+
 function loadData() {
   const file = getDataFile();
+  const mainMissing = !fs.existsSync(file);
+
   try {
-    const raw = fs.readFileSync(file, 'utf8');
-    return validateData(JSON.parse(raw));
+    return readDataFile(file);
   } catch (err) {
-    if (fs.existsSync(file)) {
-      // Crear copia de recuperación con fecha y hora.
+    // Si el archivo principal no existe, primero intentar recuperar el respaldo.
+    // Solo crear datos iniciales cuando ninguno de los dos archivos exista.
+    let quarantined = '';
+    if (!mainMissing) {
       try {
-        const backups = getBackupsDir();
-        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-        fs.copyFileSync(file, path.join(backups, `data.damaged.${stamp}.json`));
-      } catch {}
-      // Intentar con el respaldo antes de rendirse
-      try {
-        const backup = fs.readFileSync(getBackupFile(), 'utf8');
-        const data = validateData(JSON.parse(backup));
-        return data;
-      } catch {
-        // No sobrescribir el archivo dañado; conservar el original y lanzar error.
-        throw new Error('El archivo de datos está dañado y no se pudo recuperar. Restaura un respaldo manualmente desde Configuración.');
+        quarantined = quarantineCorruptFile(file);
+      } catch (copyError) {
+        throw new Error(
+          'El archivo principal de datos está dañado y no se pudo conservar una copia de seguridad. ' +
+          'No se modificarán los archivos existentes. Detalle: ' + copyError.message
+        );
       }
     }
-    const data = defaultData();
-    saveData(data);
-    return data;
+
+    try {
+      const recovered = readDataFile(getBackupFile());
+      console.warn('[store] Se recuperaron los datos desde data.backup.json. ' +
+        (quarantined ? 'Se conservó el archivo dañado en: ' + quarantined : ''));
+      return recovered;
+    } catch (backupError) {
+      if (mainMissing && backupError.code === 'ENOENT') {
+        return saveData(defaultData());
+      }
+
+      const mainDetail = mainMissing
+        ? 'No existe data.json.'
+        : 'data.json está dañado.';
+      const backupDetail = backupError.code === 'ENOENT'
+        ? 'No existe data.backup.json.'
+        : 'El respaldo también está dañado o no es válido.';
+      throw new Error(
+        'No se pudo cargar la información: ' + mainDetail + ' ' + backupDetail +
+        ' Los archivos existentes se conservaron para recuperación manual.' +
+        (quarantined ? ' Copia del archivo dañado: ' + quarantined : '') +
+        ' No se creó una base vacía para evitar pérdida de información.'
+      );
+    }
   }
 }
 
@@ -128,11 +153,14 @@ function dailyBackup() {
     const dir = getBackupsDir();
     const today = new Date().toISOString().slice(0, 10);
     const dest = path.join(dir, `data-${today}.json`);
-    if (!fs.existsSync(dest) && fs.existsSync(getDataFile())) {
-      fs.copyFileSync(getDataFile(), dest);
+    const source = getDataFile();
+    if (!fs.existsSync(dest) && fs.existsSync(source)) {
+      // Solo respaldar un archivo que pueda leerse y validarse.
+      readDataFile(source);
+      fs.copyFileSync(source, dest);
     }
-  } catch {
-    // no bloquear el guardado por un respaldo fallido
+  } catch (err) {
+    console.warn('[store] No se pudo crear el respaldo diario:', err.message);
   }
 }
 
@@ -147,23 +175,47 @@ function saveData(raw) {
   dailyBackup();
 
   const file = getDataFile();
+  const backup = getBackupFile();
   const tmp = file + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
+  const rollback = file + '.rollback';
 
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { encoding: 'utf8', flag: 'w' });
+
+  // Nunca sustituir un respaldo válido por un archivo principal corrupto.
   if (fs.existsSync(file)) {
     try {
-      fs.copyFileSync(file, getBackupFile());
-    } catch {
-      // respaldo best-effort
+      readDataFile(file);
+      fs.copyFileSync(file, backup);
+    } catch (err) {
+      console.warn('[store] Se omitió actualizar el respaldo porque el archivo principal no es válido:', err.message);
     }
   }
 
+  let movedOriginal = false;
   try {
-    fs.rmSync(file, { force: true });
+    if (fs.existsSync(rollback)) fs.rmSync(rollback, { force: true });
+    if (fs.existsSync(file)) {
+      fs.renameSync(file, rollback);
+      movedOriginal = true;
+    }
+
     fs.renameSync(tmp, file);
+
+    if (movedOriginal) fs.rmSync(rollback, { force: true });
   } catch (err) {
-    try { fs.rmSync(tmp, { force: true }); } catch {}
-    throw new Error('No se pudo guardar la información: ' + err.message);
+    try {
+      if (fs.existsSync(tmp)) fs.rmSync(tmp, { force: true });
+      if (movedOriginal && fs.existsSync(rollback) && !fs.existsSync(file)) {
+        fs.renameSync(rollback, file);
+      }
+    } catch (restoreError) {
+      throw new Error(
+        'No se pudo completar el guardado y tampoco restaurar el archivo anterior. ' +
+        'Conserva el archivo .rollback para recuperación. Error de guardado: ' +
+        err.message + '. Error de restauración: ' + restoreError.message
+      );
+    }
+    throw new Error('No se pudo guardar la información; se conservó el archivo anterior. ' + err.message);
   }
 
   return data;
