@@ -103,23 +103,23 @@ function quarantineCorruptFile(file) {
 
 function loadData() {
   const file = getDataFile();
+  const mainMissing = !fs.existsSync(file);
 
   try {
     return readDataFile(file);
   } catch (err) {
-    if (err.code === 'ENOENT' && !fs.existsSync(file)) {
-      const data = defaultData();
-      return saveData(data);
-    }
-
+    // Si el archivo principal no existe, primero intentar recuperar el respaldo.
+    // Solo crear datos iniciales cuando ninguno de los dos archivos exista.
     let quarantined = '';
-    try {
-      quarantined = quarantineCorruptFile(file);
-    } catch (copyError) {
-      throw new Error(
-        'El archivo principal de datos está dañado y no se pudo conservar una copia de seguridad. ' +
-        'No se modificarán los archivos existentes. Detalle: ' + copyError.message
-      );
+    if (!mainMissing) {
+      try {
+        quarantined = quarantineCorruptFile(file);
+      } catch (copyError) {
+        throw new Error(
+          'El archivo principal de datos está dañado y no se pudo conservar una copia de seguridad. ' +
+          'No se modificarán los archivos existentes. Detalle: ' + copyError.message
+        );
+      }
     }
 
     try {
@@ -128,11 +128,18 @@ function loadData() {
         (quarantined ? 'Se conservó el archivo dañado en: ' + quarantined : ''));
       return recovered;
     } catch (backupError) {
+      if (mainMissing && backupError.code === 'ENOENT') {
+        return saveData(defaultData());
+      }
+
+      const mainDetail = mainMissing
+        ? 'No existe data.json.'
+        : 'data.json está dañado.';
       const backupDetail = backupError.code === 'ENOENT'
         ? 'No existe data.backup.json.'
         : 'El respaldo también está dañado o no es válido.';
       throw new Error(
-        'No se pudo cargar la información: data.json está dañado y ' + backupDetail +
+        'No se pudo cargar la información: ' + mainDetail + ' ' + backupDetail +
         ' Los archivos existentes se conservaron para recuperación manual.' +
         (quarantined ? ' Copia del archivo dañado: ' + quarantined : '') +
         ' No se creó una base vacía para evitar pérdida de información.'
