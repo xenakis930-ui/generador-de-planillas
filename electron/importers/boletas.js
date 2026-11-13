@@ -110,7 +110,12 @@ async function parseWorkersFromBoletas(filePath) {
     const planillaMatch = title.match(/PLANILLA\s*N[°º]?\s*([0-9A-Za-z\-\/]+)/i);
     const planillaNumero = planillaMatch ? planillaMatch[1] : '';
 
-    const key = dni ? `dni:${dni}` : `nombre:${normalizeHeader(nombres)}`;
+    if (dni && dni.length !== 8) {
+      warnings.push(`DNI inválido en la hoja "${ws.name}".`);
+      continue;
+    }
+    if (!dni) warnings.push(`No se detectó DNI en la hoja "${ws.name}"; no se fusionará automáticamente por nombre.`);
+    const key = dni ? `dni:${dni}` : `sin-dni:${ws.name}`;
     const worker = {
       dni,
       nombres,
@@ -130,7 +135,11 @@ async function parseWorkersFromBoletas(filePath) {
 
     if (byKey.has(key)) {
       const prev = byKey.get(key);
-      // Completar campos vacíos con la información de la nueva hoja
+      if (normalizeHeader(prev.nombres) !== normalizeHeader(worker.nombres)) {
+        warnings.push(`El DNI de la hoja "${ws.name}" aparece con nombres diferentes; revisa la identidad.`);
+        continue;
+      }
+      // Completar solo campos vacíos cuando DNI y nombre coinciden.
       for (const k of Object.keys(worker)) {
         if (worker[k] && !prev[k]) prev[k] = worker[k];
       }
