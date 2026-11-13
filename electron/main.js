@@ -54,13 +54,15 @@ function createWindow() {
       mainWindow.reload();
       event.preventDefault();
     }
-    if (input.control && input.shift && key === 'i') {
-      mainWindow.webContents.toggleDevTools();
-      event.preventDefault();
-    }
-    if (key === 'f12') {
-      mainWindow.webContents.toggleDevTools();
-      event.preventDefault();
+    if (!app.isPackaged) {
+      if (input.control && input.shift && key === 'i') {
+        mainWindow.webContents.toggleDevTools();
+        event.preventDefault();
+      }
+      if (key === 'f12') {
+        mainWindow.webContents.toggleDevTools();
+        event.preventDefault();
+      }
     }
   });
 
