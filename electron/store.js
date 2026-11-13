@@ -124,9 +124,11 @@ function loadData() {
 
     try {
       const recovered = readDataFile(getBackupFile());
+      // Promover el respaldo recuperado al archivo principal mediante guardado seguro.
+      const restored = saveData(recovered);
       console.warn('[store] Se recuperaron los datos desde data.backup.json. ' +
         (quarantined ? 'Se conservó el archivo dañado en: ' + quarantined : ''));
-      return recovered;
+      return restored;
     } catch (backupError) {
       if (mainMissing && backupError.code === 'ENOENT') {
         return saveData(defaultData());
