@@ -322,7 +322,7 @@ window.Views = window.Views || {};
       }
 
       const entries = workers.map((item, index) => {
-        const { trabajador } = State.upsertTrabajador(item.trabajador || {}, { overwrite: true });
+        const { trabajador } = State.upsertTrabajador(item.trabajador || {}, { preserveExisting: true });
         const pw = item.planillaWorker || {};
         return {
           id: State.uid('item'),
@@ -488,7 +488,7 @@ window.Views = window.Views || {};
     try {
       for (const c of candidates) {
         const entries = c.workers.map(item => {
-          const { trabajador } = State.upsertTrabajador(item.trabajador || {}, { overwrite: true });
+          const { trabajador } = State.upsertTrabajador(item.trabajador || {}, { preserveExisting: true });
           const pw = item.planillaWorker || {};
           return {
             id: State.uid('item'),
