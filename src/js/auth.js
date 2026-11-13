@@ -80,11 +80,11 @@ window.Auth = (() => {
       try {
         const salt = generateSalt();
         const hash = await hashPassword(p1, salt);
-        const u = State.addUsuario({ username, passwordHash: hash, salt, role: 'admin', activo: true });
+        const result = await window.api.setupAdmin(username, hash, salt);
+        const u = { id: Util.uid('user'), username: result.username, passwordHash: hash, salt, role: 'admin', activo: true };
         currentUser = u;
+        State.get().usuarios = [u];
         State.setCurrentUser(u);
-        State.audit('setup', 'Creación de administrador inicial', u);
-        await State.save();
         box.classList.add('hidden');
         box.innerHTML = '';
         if (typeof onDone === 'function') onDone();
