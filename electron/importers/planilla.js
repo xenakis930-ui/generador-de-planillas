@@ -105,7 +105,7 @@ function parsePeriodo(text) {
     const alt = mes === 'SETIEMBRE' ? 'SEPTIEMBRE' : mes;
     if (norm.includes(mes) || norm.includes(alt)) {
       const yearMatch = norm.match(/(20\d{2})/);
-      return { mes: i + 1, anio: yearMatch ? Number(yearMatch[1]) : new Date().getFullYear() };
+      return { mes: i + 1, anio: yearMatch ? Number(yearMatch[1]) : null };
     }
   }
   return { mes: null, anio: null };
@@ -211,7 +211,8 @@ async function parsePlanillaFile(filePath) {
     throw new Error('No se pudo detectar el mes en la planilla. Indica el período manualmente.');
   }
   if (!anio) {
-    const ym = (planillaText || titleText || '').match(/(20\\d{2})/);
+    const periodYearText = [periodText, planillaText, titleText].filter(Boolean).join(' ');
+    const ym = periodYearText.match(/(20\d{2})/);
     if (ym) anio = Number(ym[1]);
   }
   if (!anio) {
@@ -288,10 +289,14 @@ async function parsePlanillaFile(filePath) {
       const pension = colPension ? String(grid[r] && grid[r][colPension] || '').trim() : '';
       const dias = colDias ? (grid[r] && grid[r][colDias]) : '';
       const remuneracion = colRemuneracion ? toNumber(grid[r] && grid[r][colRemuneracion], 0) : 0;
-      const totalIngresos = colTotalIngresos ? (toNumber(grid[r] && grid[r][colTotalIngresos], 0) || remuneracion) : remuneracion;
+      const rawTotalIngresos = colTotalIngresos ? grid[r] && grid[r][colTotalIngresos] : undefined;
+      const parsedTotalIngresos = toNumber(rawTotalIngresos, NaN);
+      const totalIngresos = colTotalIngresos ? (Number.isFinite(parsedTotalIngresos) ? parsedTotalIngresos : remuneracion) : remuneracion;
       const totalDescuento = colTotalDescuento ? toNumber(grid[r] && grid[r][colTotalDescuento], 0) : 0;
       const totalAporte = colTotalAporte ? toNumber(grid[r] && grid[r][colTotalAporte], 0) : 0;
-      const neto = colNeto ? (toNumber(grid[r] && grid[r][colNeto], 0) || (totalIngresos - totalDescuento)) : (totalIngresos - totalDescuento);
+      const rawNeto = colNeto ? grid[r] && grid[r][colNeto] : undefined;
+      const parsedNeto = toNumber(rawNeto, NaN);
+      const neto = colNeto ? (Number.isFinite(parsedNeto) ? parsedNeto : (totalIngresos - totalDescuento)) : (totalIngresos - totalDescuento);
       if (totalIngresos === 0 && totalDescuento === 0 && totalAporte === 0) return;
 
       let dniRaw = findExtraValue(grid, maxRow, maxCol, /DNI/i, r, end) || '';
@@ -394,10 +399,14 @@ async function parsePlanillaFile(filePath) {
       const pension = colPension ? String(grid[12] && grid[12][colPension] || '').trim() : '';
       const dias = colDias ? (grid[12] && grid[12][colDias]) : '';
       const remuneracion = colRemuneracion ? toNumber(grid[12] && grid[12][colRemuneracion], 0) : 0;
-      const totalIngresos = colTotalIngresos ? (toNumber(grid[12] && grid[12][colTotalIngresos], 0) || remuneracion) : remuneracion;
+      const rawTotalIngresos = colTotalIngresos ? grid[12] && grid[12][colTotalIngresos] : undefined;
+      const parsedTotalIngresos = toNumber(rawTotalIngresos, NaN);
+      const totalIngresos = colTotalIngresos ? (Number.isFinite(parsedTotalIngresos) ? parsedTotalIngresos : remuneracion) : remuneracion;
       const totalDescuento = colTotalDescuento ? toNumber(grid[12] && grid[12][colTotalDescuento], 0) : 0;
       const totalAporte = colTotalAporte ? toNumber(grid[12] && grid[12][colTotalAporte], 0) : 0;
-      const neto = colNeto ? (toNumber(grid[12] && grid[12][colNeto], 0) || (totalIngresos - totalDescuento)) : (totalIngresos - totalDescuento);
+      const rawNeto = colNeto ? grid[12] && grid[12][colNeto] : undefined;
+      const parsedNeto = toNumber(rawNeto, NaN);
+      const neto = colNeto ? (Number.isFinite(parsedNeto) ? parsedNeto : (totalIngresos - totalDescuento)) : (totalIngresos - totalDescuento);
       const dni = cleanDni(grid[16] && grid[16][2] || '');
       const fechaIngreso = parseDateValue(grid[16] && grid[16][4] || '');
       let descuentos = [];
