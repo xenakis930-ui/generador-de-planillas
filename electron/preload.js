@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('api', {
   saveData: (data) => ipcRenderer.invoke('data:save', data),
   login: (username, password) => ipcRenderer.invoke('auth:login', { username, password }),
   logout: () => ipcRenderer.invoke('auth:logout'),
+  setCurrentUser: (user) => ipcRenderer.invoke('auth:setCurrentUser', user),
   resetData: () => ipcRenderer.invoke('data:reset'),
   openDataFolder: () => ipcRenderer.invoke('data:openFolder'),
   openBackupsFolder: () => ipcRenderer.invoke('data:openBackupsFolder'),

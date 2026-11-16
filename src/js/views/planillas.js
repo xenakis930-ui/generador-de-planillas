@@ -29,7 +29,7 @@ window.Views = window.Views || {};
     App.setTitle('Planillas', 'Crea, importa y administra las planillas de remuneraciones');
     App.setActions([
       { label: 'Boletas del mes', icon: 'receipt', variant: 'btn-outline', onClick: () => generateMonthBoletasFlow() },
-      { label: 'Reporte PLAME', icon: 'spreadsheet', variant: 'btn-outline', onClick: () => exportPlameFlow() },
+      { label: 'Reporte PLAME', icon: 'spreadsheet', variant: 'btn-outline', onClick: () => window.Views.Plame.exportPlameFlow() },
       { label: 'Importar carpeta', icon: 'upload', variant: 'btn-outline', onClick: ({ button }) => importFolderFlow(button) },
       { label: 'Importar planilla', icon: 'upload', variant: 'btn-outline', onClick: ({ button }) => importFlow(button) },
       { label: 'Nueva planilla', icon: 'plus', variant: 'btn-primary', onClick: () => openCreate() }
@@ -92,8 +92,6 @@ window.Views = window.Views || {};
 
     const list = document.getElementById('planillas-list');
     list.addEventListener('click', (e) => {
-      const editMeta = e.target.closest('[data-edit-meta]');
-      if (editMeta) { openEditMeta(editMeta.dataset.editMeta); return; }
       const edit = e.target.closest('[data-edit-planilla]');
       if (edit) { App.navigate(`planillas/${edit.dataset.editPlanilla}`); return; }
       const boletas = e.target.closest('[data-boletas-planilla]');
@@ -174,7 +172,6 @@ window.Views = window.Views || {};
         <td>
           <div class="actions">
             <button type="button" class="btn btn-outline btn-xs" data-edit-planilla="${esc(p.id)}">${icon('edit')} Editar</button>
-            <button type="button" class="btn btn-ghost btn-xs" data-edit-meta="${esc(p.id)}" title="Editar datos generales">${icon('settings')} Datos</button>
             <button type="button" class="btn btn-outline btn-xs" data-boletas-planilla="${esc(p.id)}">${icon('receipt')} Boletas</button>
             <button type="button" class="btn btn-danger btn-xs" data-delete-planilla="${esc(p.id)}" title="Eliminar planilla">${icon('trash')}</button>
           </div>
@@ -338,10 +335,43 @@ window.Views = window.Views || {};
 
       // Conservar el estado antes de modificar trabajadores o planillas.
       originalState = Util.clone(State.get());
-      const entries = workers.map((item, index) => {
-        const { trabajador } = State.upsertTrabajador(item.trabajador || {}, { preserveExisting: true });
+      const entries = [];
+      for (const item of workers) {
+        let trabajador = null;
+        try {
+          const res = State.upsertTrabajador(item.trabajador || {}, { preserveExisting: true });
+          trabajador = res.trabajador;
+        } catch (err) {
+          Util.toast(err && err.message ? err.message : 'Conflicto de identidad', 'warn', 6000);
+          const dni = String(item.trabajador && item.trabajador.dni || '').replace(/\D/g, '');
+          const existing = dni ? State.trabajadores().find(t => String(t.dni || '').replace(/\D/g, '') === dni) : null;
+          if (existing) {
+            const useExisting = confirm(`El DNI ${dni} ya está registrado con ${existing.nombres}. ¿Usar el registro existente?`);
+            if (useExisting) { trabajador = existing; }
+            else {
+              const newDni = prompt('Ingresa un DNI nuevo (8 dígitos) para crear un nuevo trabajador:', dni);
+              if (!newDni) { continue; }
+              const cleanNew = String(newDni).replace(/\\D/g, '');
+              if (cleanNew.length !== 8) { Util.toast('DNI debe tener 8 dígitos.', 'warn'); continue; }
+              if (State.trabajadores().some(t => String(t.dni || '').replace(/\\D/g, '') === cleanNew)) { Util.toast('Ese DNI ya está registrado.', 'warn'); continue; }
+              const payload = Object.assign({}, item.trabajador || {}, { dni: cleanNew });
+              try { trabajador = State.addTrabajador(payload); item.trabajador = payload; }
+              catch (e) { Util.toast(e && e.message ? e.message : 'No se pudo crear.', 'error'); continue; }
+            }
+            if (!trabajador) continue;
+          } else {
+            try {
+              const res = State.addTrabajador(item.trabajador || {});
+              trabajador = res;
+            } catch (e) {
+              Util.toast(e && e.message ? e.message : 'No se pudo crear el trabajador.', 'error', 6000);
+              continue;
+            }
+          }
+        }
+        if (!trabajador) continue;
         const pw = item.planillaWorker || {};
-        return {
+        entries.push({
           id: State.uid('item'),
           trabajadorId: trabajador.id,
           numeroBoleta: String(dataPlanilla.numero || ''),
@@ -353,8 +383,8 @@ window.Views = window.Views || {};
           descuentos: Array.isArray(pw.descuentos) ? Util.clone(pw.descuentos) : [],
           aportes: Array.isArray(pw.aportes) ? Util.clone(pw.aportes) : [],
           observaciones: pw.observaciones || ''
-        };
-      });
+        });
+      }
 
       const planilla = State.createPlanilla({
         numero: dataPlanilla.numero,
@@ -568,6 +598,60 @@ window.Views = window.Views || {};
       console.error(err);
       Util.toast(err && err.message ? err.message : 'No se pudo importar.', 'error', 8000);
     }
+  }
+
+  async function generateMonthBoletasFlow() {
+    const now = new Date();
+    const body = '<div class="form-grid"><div class="field"><label class="label">Mes</label><select id="mb-mes" class="select">' + Util.monthOptions(now.getMonth() + 1) + '</select></div><div class="field"><label class="label">Año</label><input id="mb-anio" class="input" type="number" min="2000" max="2100" value="' + now.getFullYear() + '"></div></div><p class="hint mt-2">Se generarán las boletas de todas las planillas del período seleccionado en un solo PDF.</p>';
+    const modalRef = Util.modal({
+      title: 'Generar boletas del mes',
+      size: 'md',
+      body,
+      actions: [
+        { label: 'Cancelar', variant: 'btn-ghost' },
+        {
+          label: 'Generar', icon: 'download', variant: 'btn-primary',
+          onClick: async () => {
+            const mes = Number(document.getElementById('mb-mes').value);
+            const anio = Number(document.getElementById('mb-anio').value);
+            const planillas = State.sortedPlanillas().filter(p => Number(p.periodoMes) === mes && Number(p.periodoAnio) === anio);
+            if (!planillas.length) { Util.toast('No hay planillas para ese período.', 'warn'); return false; }
+            for (const p of planillas) {
+              if (!p.trabajadores.length) continue;
+              const missing = State.missingNumbers(p);
+              if (missing.length) { Util.toast('Falta N° de boleta en planilla ' + p.numero + '.', 'warn'); return false; }
+              const conflicts = State.numberConflicts(p);
+              if (conflicts.length) { Util.toast('Numeración repetida en planilla ' + p.numero + '.', 'error'); return false; }
+            }
+            let allBoletas = [];
+            planillas.forEach(p => {
+              const workerTid = (window.Auth && Auth.isWorker()) ? (Auth.currentUser().trabajadorId || '') : '';
+              const vp = workerTid ? Object.assign({}, p, { trabajadores: (p.trabajadores || []).filter(e => e.trabajadorId === workerTid) }) : p;
+              allBoletas = allBoletas.concat(State.buildBoletas(vp));
+            });
+            if (!allBoletas.length) { Util.toast('No hay boletas para generar.', 'warn'); return false; }
+            const busy = Util.blocking('Generando boletas del mes…');
+            try {
+              const result = await window.api.generatePdf({
+                boletas: allBoletas,
+                config: State.config(),
+                mode: 'combined',
+                defaultFileName: 'Boletas_' + mes + '_' + anio + '.pdf'
+              });
+              busy.close();
+              if (!result || result.canceled) return false;
+              Util.toast(allBoletas.length + ' boleta(s) generada(s).', 'success', 5000);
+              if (result.files && result.files.length) setTimeout(() => window.api.openPath(result.files[0]), 60);
+              return true;
+            } catch (err) {
+              busy.close();
+              Util.toast(err && err.message ? err.message : 'No se pudo generar el PDF.', 'error');
+              return false;
+            }
+          }
+        }
+      ]
+    });
   }
 
   function entryField(entry, field, label, opts = {}) {
@@ -939,7 +1023,7 @@ window.Views = window.Views || {};
       }
       if (e.target.closest('#plame-export')) {
         await flush();
-        exportPlameFlow();
+        window.Views.Plame.exportPlameFlow();
       }
     });
 

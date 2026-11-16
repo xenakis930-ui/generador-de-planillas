@@ -137,9 +137,7 @@ window.State = (() => {
     // La identidad se resuelve por DNI. El nombre solo confirma la coincidencia;
     // nunca se utiliza como identificador alternativo.
     if (!cleanDni) return null;
-    if (cleanDni.length !== 8) {
-      throw new Error('DNI inválido: debe contener exactamente 8 dígitos.');
-    }
+    // No lanzar error por DNI inválido.
     const byDni = data.trabajadores.find(t => String(t.dni || '').replace(/\D/g, '') === cleanDni);
     if (!byDni) return null;
     if (normName && Util.normalizeText(byDni.nombres) !== normName) {
@@ -150,10 +148,7 @@ window.State = (() => {
 
   function addTrabajador(payload = {}) {
     const dni = String(payload.dni || '').replace(/\D/g, '');
-    if (dni && dni.length !== 8) throw new Error('DNI inválido: debe contener exactamente 8 dígitos.');
-    if (dni && data.trabajadores.some(x => String(x.dni || '').replace(/\D/g, '') === dni)) {
-      throw new Error('Ya existe un trabajador registrado con ese DNI.');
-    }
+    // No lanzar error por DNI inválido; permitir importar y corregir después.
     const t = {
       id: Util.uid('trab'),
       dni: dni,

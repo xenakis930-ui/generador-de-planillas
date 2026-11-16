@@ -83,6 +83,7 @@ window.Auth = (() => {
         const u = State.addUsuario({ username, passwordHash: hash, salt, role: 'admin', activo: true });
         currentUser = u;
         State.setCurrentUser(u);
+        try { await window.api.setCurrentUser({ username: u.username, role: u.role }); } catch {}
         State.audit('setup', 'Creación de administrador inicial', u);
         await State.save();
         box.classList.add('hidden');

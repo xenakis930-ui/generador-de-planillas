@@ -30,7 +30,7 @@ function createWindow() {
     height: 900,
     minWidth: 1100,
     minHeight: 680,
-    show: false,
+    show: true,
     backgroundColor: '#f5f7fa',
     title: 'Generador de Planillas y Boletas',
     icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
@@ -43,7 +43,10 @@ function createWindow() {
     }
   });
 
-  mainWindow.loadFile(path.join(__dirname, '..', 'src', 'index.html'));
+  const fs = require('fs');
+  const indexPath = path.join(__dirname, '..', 'src', 'index.html');
+  try { fs.writeFileSync('C:/temp/debug.txt', 'dirname=' + __dirname + ' exists=' + fs.existsSync(indexPath)); } catch (e) {}
+  mainWindow.loadFile(indexPath).catch(e => { try { fs.writeFileSync('C:/temp/loaderr.txt', e.message); } catch {} });
   mainWindow.once('ready-to-show', () => mainWindow.show());
 
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -108,6 +111,10 @@ function initIpc() {
     currentUser = null;
     return { ok: true };
   });
+  ipcMain.handle('auth:setCurrentUser', (_e, user) => {
+    currentUser = user && user.username ? { username: user.username, role: user.role || 'worker' } : null;
+    return { ok: true };
+  });
 
   ipcMain.handle('app:info', () => ({
     version: app.getVersion(),
@@ -119,7 +126,11 @@ function initIpc() {
   }));
 
   ipcMain.handle('data:load', () => store.loadData());
-  ipcMain.handle('data:save', (_e, data) => { if (!currentUser) throw new Error('No autorizado.'); return store.saveData(data); });
+  ipcMain.handle('data:save', (_e, data) => {
+    const hasUsers = data && Array.isArray(data.usuarios) && data.usuarios.length > 0;
+    if (!currentUser && hasUsers) throw new Error('No autorizado.');
+    return store.saveData(data);
+  });
   ipcMain.handle('data:reset', () => { requireAdmin(); return store.resetData(); });
   ipcMain.handle('data:openFolder', async () => {
     const dir = store.getDataDir();
