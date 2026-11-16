@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('api', {
 
   loadData: () => ipcRenderer.invoke('data:load'),
   saveData: (data) => ipcRenderer.invoke('data:save', data),
+  setupAdmin: (username, passwordHash, salt) => ipcRenderer.invoke('auth:setup', { username, passwordHash, salt }),
   login: (username, password) => ipcRenderer.invoke('auth:login', { username, password }),
   logout: () => ipcRenderer.invoke('auth:logout'),
   setCurrentUser: (user) => ipcRenderer.invoke('auth:setCurrentUser', user),

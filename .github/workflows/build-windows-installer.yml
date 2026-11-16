@@ -1,0 +1,39 @@
+name: Build Windows Installer
+
+on:
+  push:
+    branches:
+      - build/windows-installer
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Descargar codigo
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Generar instalador NSIS x64
+        run: npm run dist
+
+      - name: Publicar instalador como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: Generador-Planillas-Instalador-Windows
+          path: dist/*.exe
+          if-no-files-found: error
+          retention-days: 14

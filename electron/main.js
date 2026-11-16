@@ -96,6 +96,43 @@ function initIpc() {
     return crypto.createHash('sha256').update(String(salt || '') + String(password || '')).digest('hex');
   }
 
+  ipcMain.handle('auth:setup', (_e, { username, passwordHash, salt }) => {
+    const data = store.loadData();
+    if ((data.usuarios || []).length > 0) {
+      throw new Error('La configuración inicial ya fue realizada. Inicia sesión.');
+    }
+    const cleanUsername = String(username || '').trim();
+    const cleanHash = String(passwordHash || '');
+    const cleanSalt = String(salt || '');
+    if (!cleanUsername) throw new Error('Escribe un nombre de usuario.');
+    if (!/^[a-f0-9]{64}$/i.test(cleanHash) || !/^[a-f0-9]{32}$/i.test(cleanSalt)) {
+      throw new Error('Los datos de seguridad de la cuenta no son válidos.');
+    }
+    const user = {
+      id: require('./lib/util').uid('user'),
+      username: cleanUsername,
+      passwordHash: cleanHash.toLowerCase(),
+      salt: cleanSalt.toLowerCase(),
+      role: 'admin',
+      trabajadorId: '',
+      activo: true,
+      creadoEn: new Date().toISOString()
+    };
+    data.usuarios = [user];
+    data.auditoria = Array.isArray(data.auditoria) ? data.auditoria : [];
+    data.auditoria.unshift({
+      id: require('./lib/util').uid('audit'),
+      fecha: new Date().toISOString(),
+      usuario: cleanUsername,
+      rol: 'admin',
+      accion: 'setup',
+      detalle: 'Creación de administrador inicial'
+    });
+    store.saveData(data);
+    currentUser = { username: user.username, role: 'admin' };
+    return { username: user.username, role: 'admin' };
+  });
+
   ipcMain.handle('auth:login', (_e, { username, password }) => {
     const data = store.loadData();
     const u = (data.usuarios || []).find(x => String(x.username || '').trim().toLowerCase() === String(username || '').trim().toLowerCase());
