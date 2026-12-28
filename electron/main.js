@@ -26,8 +26,8 @@ let currentUser = null;
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 900,
+    width: 1280,
+    height: 800,
     minWidth: 1100,
     minHeight: 680,
     show: true,
@@ -47,7 +47,7 @@ function createWindow() {
   const indexPath = path.join(__dirname, '..', 'src', 'index.html');
   try { fs.writeFileSync('C:/temp/debug.txt', 'dirname=' + __dirname + ' exists=' + fs.existsSync(indexPath)); } catch (e) {}
   mainWindow.loadFile(indexPath).catch(e => { try { fs.writeFileSync('C:/temp/loaderr.txt', e.message); } catch {} });
-  mainWindow.once('ready-to-show', () => mainWindow.show());
+  mainWindow.once('ready-to-show', () => { mainWindow.maximize(); mainWindow.show(); });
 
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
@@ -314,6 +314,21 @@ function initIpc() {
     });
     if (result.canceled || !result.filePath) return { canceled: true };
     await exportPlame({ planillas, mes, anio, filePath: result.filePath });
+    return { filePath: result.filePath };
+  });
+
+  ipcMain.handle('pdf:fromHtml', async (_e, { html, defaultFileName }) => {
+    const result = await showSaveDialog({
+      title: 'Guardar reporte en PDF',
+      defaultPath: path.join(app.getPath('documents'), defaultFileName || 'Reporte.pdf'),
+      filters: [{ name: 'PDF', extensions: ['pdf'] }]
+    });
+    if (result.canceled || !result.filePath) return { canceled: true };
+    const win = new BrowserWindow({ show: false, webPreferences: { contextIsolation: true } });
+    await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+    const pdfData = await win.webContents.printToPDF({ printBackground: true, landscape: true });
+    fs.writeFileSync(result.filePath, pdfData);
+    win.close();
     return { filePath: result.filePath };
   });
 

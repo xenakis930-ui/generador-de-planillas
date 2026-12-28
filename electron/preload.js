@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('api', {
 
   previewPdf: (payload) => ipcRenderer.invoke('pdf:preview', payload),
   generatePdf: (payload) => ipcRenderer.invoke('pdf:generate', payload),
+  pdfFromHtml: (payload) => ipcRenderer.invoke('pdf:fromHtml', payload),
   exportExcel: (payload) => ipcRenderer.invoke('excel:export', payload),
   exportPlame: (payload) => ipcRenderer.invoke('excel:exportPlame', payload),
 

@@ -59,6 +59,7 @@ window.State = (() => {
     data.planillas.forEach(p => {
       if (!p.id) p.id = Util.uid('plan');
       p.numero = String(p.numero || '').trim();
+      p.tituloBoleta = String(p.tituloBoleta || '').trim();
       p.periodoMes = Number(p.periodoMes) || (new Date().getMonth() + 1);
       p.periodoAnio = Number(p.periodoAnio) || new Date().getFullYear();
       p.trabajadores = Array.isArray(p.trabajadores) ? p.trabajadores : [];
@@ -85,7 +86,12 @@ window.State = (() => {
   async function load() {
     data = await window.api.loadData();
     normalizeData();
-    try { await save(); } catch {}
+    // Si ya existen usuarios, aún no hay sesión iniciada y el proceso principal
+    // rechaza el guardado ("No autorizado"). En ese caso se guarda al iniciar sesión.
+    const hasUsers = Array.isArray(data.usuarios) && data.usuarios.length > 0;
+    if (!hasUsers) {
+      try { await save(); } catch {}
+    }
     return data;
   }
 
@@ -141,7 +147,8 @@ window.State = (() => {
     const byDni = data.trabajadores.find(t => String(t.dni || '').replace(/\D/g, '') === cleanDni);
     if (!byDni) return null;
     if (normName && Util.normalizeText(byDni.nombres) !== normName) {
-      throw new Error('El DNI ya está registrado con un nombre diferente. Revisa la identidad antes de continuar.');
+      // No bloquear la importación; usar el registro existente.
+      console.warn('DNI ' + cleanDni + ' registrado con nombre diferente: ' + byDni.nombres);
     }
     return byDni;
   }
@@ -324,6 +331,7 @@ window.State = (() => {
     return {
       id: Util.uid('plan'),
       numero: String(partial.numero || suggestPlanillaNumber(mes, anio)).trim(),
+      tituloBoleta: String(partial.tituloBoleta || '').trim(),
       periodoMes: mes,
       periodoAnio: anio,
       fechaEmision: partial.fechaEmision || Util.todayISO(),
@@ -495,7 +503,7 @@ window.State = (() => {
       periodo: Util.periodLabel(planillaObj.periodoMes, planillaObj.periodoAnio),
       numeroBoleta: mostrarNumero ? String(entry.numeroBoleta || '') : '',
       planillaNumero: planillaObj.numero || '',
-      titulo: (cfg.pdf && cfg.pdf.titulo) || 'BOLETA DE PAGO',
+      titulo: String(planillaObj.tituloBoleta || '').trim() || (cfg.pdf && cfg.pdf.titulo) || 'BOLETA DE PAGO',
       dias: {
         laborados: entry.diasLaborados,
         noLaborados: entry.diasNoLaborados,

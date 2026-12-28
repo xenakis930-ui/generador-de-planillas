@@ -4,7 +4,7 @@ window.Views = window.Views || {};
   const { icon, esc, formatMoney, periodLabel } = Util;
 
   let search = '';
-  let sortMode = 'periodo-desc';
+  let sortMode = 'numero-asc';
   let filterMes = '';
   let filterAnio = '';
   let editorFlush = null;
@@ -54,6 +54,7 @@ window.Views = window.Views || {};
               <option value="numero-desc"${sortMode === 'numero-desc' ? ' selected' : ''}>N° descendente</option>
               <option value="neto-desc"${sortMode === 'neto-desc' ? ' selected' : ''}>Mayor neto</option>
               <option value="trab-desc"${sortMode === 'trab-desc' ? ' selected' : ''}>Más trabajadores</option>
+             <option value="reciente-importacion"${sortMode === 'reciente-importacion' ? ' selected' : ''}>Recién importados</option>
             </select>
             <select id="planilla-filter-mes" class="select input-sm" style="width:auto">
               <option value="">Todos los meses</option>
@@ -128,6 +129,7 @@ window.Views = window.Views || {};
         case 'numero-desc': return String(b.numero || '').localeCompare(String(a.numero || ''), 'es', { numeric: true });
         case 'neto-desc': return tb.neto - ta.neto;
         case 'trab-desc': return tb.count - ta.count;
+        case 'reciente-importacion': return String(b.creadoEn || b.actualizadoEn || '').localeCompare(String(a.creadoEn || a.actualizadoEn || ''));
         default: {
           const pa = (Number(a.periodoAnio) || 0) * 100 + (Number(a.periodoMes) || 0);
           const pb = (Number(b.periodoAnio) || 0) * 100 + (Number(b.periodoMes) || 0);
@@ -229,6 +231,7 @@ window.Views = window.Views || {};
         ${input({ id: 'pf-meta', label: 'Meta presupuestal', value: defaults.meta || '11' })}
         ${input({ id: 'pf-unidad', label: 'Unidad orgánica', value: defaults.unidadOrganica || '' })}
         ${input({ id: 'pf-rubro', label: 'Rubro de financiamiento', value: defaults.rubro || '07-A FONDO DE COMPENSACIÓN MUNICIPAL', span: true })}
+        ${input({ id: 'pf-titulo-boleta', label: 'Título de la boleta', value: defaults.tituloBoleta || '', span: true, placeholder: 'BOLETA DE PAGO', hint: 'Opcional. Úsalo para planillas especiales (por ejemplo, asignación única por 25 años). Si lo dejas vacío se usará el título configurado.' })}
       </div>
       <div class="hint mt-1">Después de crearla podrás agregar trabajadores y editar todos los montos.</div>
     </form>`;
@@ -272,6 +275,7 @@ window.Views = window.Views || {};
 
             const planilla = State.createPlanilla({
               numero,
+              tituloBoleta: val('pf-titulo-boleta'),
               periodoMes,
               periodoAnio,
               fechaEmision: val('pf-fecha') || Util.todayISO(),
@@ -313,15 +317,9 @@ window.Views = window.Views || {};
       const seenDnis = new Set();
       for (const item of workers) {
         const dni = String(item.trabajador && item.trabajador.dni || '').replace(/\D/g, '');
-        if (dni.length !== 8) {
-          Util.toast('Importación cancelada: cada trabajador debe tener un DNI válido de 8 dígitos.', 'error', 8000);
-          return;
-        }
-        if (seenDnis.has(dni)) {
-          Util.toast('Importación cancelada: el archivo contiene DNI duplicados.', 'error', 8000);
-          return;
-        }
-        seenDnis.add(dni);
+        if (dni && dni.length !== 8) Util.toast(`DNI inválido: ${dni} (${item.trabajador && item.trabajador.nombres})`, 'warn', 4000);
+        if (dni && seenDnis.has(dni)) Util.toast(`DNI duplicado: ${dni}`, 'warn', 4000);
+        if (dni) seenDnis.add(dni);
       }
 
       if (State.planillaNumberExists(dataPlanilla.numero)) {
@@ -344,21 +342,14 @@ window.Views = window.Views || {};
         } catch (err) {
           Util.toast(err && err.message ? err.message : 'Conflicto de identidad', 'warn', 6000);
           const dni = String(item.trabajador && item.trabajador.dni || '').replace(/\D/g, '');
-          const existing = dni ? State.trabajadores().find(t => String(t.dni || '').replace(/\D/g, '') === dni) : null;
+          const existing = dni ? State.trabajadores().find(t => {
+            const tdni = String(t.dni || '').replace(/\D/g, '');
+            return tdni === dni || tdni.includes(dni) || dni.includes(tdni);
+          }) : null;
+          // Auto-resolver: usar existente o crear nuevo sin bloquear.
           if (existing) {
-            const useExisting = confirm(`El DNI ${dni} ya está registrado con ${existing.nombres}. ¿Usar el registro existente?`);
-            if (useExisting) { trabajador = existing; }
-            else {
-              const newDni = prompt('Ingresa un DNI nuevo (8 dígitos) para crear un nuevo trabajador:', dni);
-              if (!newDni) { continue; }
-              const cleanNew = String(newDni).replace(/\\D/g, '');
-              if (cleanNew.length !== 8) { Util.toast('DNI debe tener 8 dígitos.', 'warn'); continue; }
-              if (State.trabajadores().some(t => String(t.dni || '').replace(/\\D/g, '') === cleanNew)) { Util.toast('Ese DNI ya está registrado.', 'warn'); continue; }
-              const payload = Object.assign({}, item.trabajador || {}, { dni: cleanNew });
-              try { trabajador = State.addTrabajador(payload); item.trabajador = payload; }
-              catch (e) { Util.toast(e && e.message ? e.message : 'No se pudo crear.', 'error'); continue; }
-            }
-            if (!trabajador) continue;
+            Util.toast('Se usará el registro existente: ' + existing.nombres, 'info', 4000);
+            trabajador = existing;
           } else {
             try {
               const res = State.addTrabajador(item.trabajador || {});
@@ -388,6 +379,7 @@ window.Views = window.Views || {};
 
       const planilla = State.createPlanilla({
         numero: dataPlanilla.numero,
+        tituloBoleta: dataPlanilla.tituloBoleta || '',
         periodoMes: dataPlanilla.periodoMes,
         periodoAnio: dataPlanilla.periodoAnio,
         fechaEmision: dataPlanilla.fechaEmision,
@@ -522,15 +514,7 @@ window.Views = window.Views || {};
       seenNumbers.add(c.dataPlanilla.numero);
     });
 
-    // 3. Mostrar resumen y pedir confirmación.
-    const summary = `Archivos válidos: ${candidates.length}\\nArchivos con problemas: ${failedNames.length}\\nDuplicados de número: ${duplicates.length > 0 ? duplicates.join(', ') : 'ninguno'}`;
-    const ok = await Util.confirm({
-      title: 'Confirmar importación',
-      html: `<p class="modal-text">${esc(summary).replace(/\\n/g, '<br>')}</p>${failedNames.length ? `<ul class="file-list">${failedNames.slice(0,5).map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}`,
-      confirmLabel: 'Importar',
-      cancelLabel: 'Cancelar'
-    });
-    if (!ok) return;
+    // 3. Importar directamente (sin confirmación adicional).
 
     // 4. Preparar un snapshot para revertir el estado en memoria si falla el guardado.
     const originalState = Util.clone(State.get());
@@ -542,9 +526,9 @@ window.Views = window.Views || {};
         const localDnis = new Set();
         for (const item of c.workers) {
           const dni = String(item.trabajador && item.trabajador.dni || '').replace(/\D/g, '');
-          if (dni.length !== 8) throw new Error('Importación cancelada: hay trabajadores sin DNI válido de 8 dígitos.');
-          if (localDnis.has(dni)) throw new Error('Importación cancelada: hay DNI duplicados dentro de una planilla.');
-          localDnis.add(dni);
+          if (dni && dni.length !== 8) Util.toast(`DNI inválido: ${dni} (${item.trabajador && item.trabajador.nombres})`, 'warn', 4000);
+          if (dni && localDnis.has(dni)) Util.toast(`DNI duplicado: ${dni}`, 'warn', 4000);
+          if (dni) localDnis.add(dni);
         }
         const entries = c.workers.map(item => {
           const { trabajador } = State.upsertTrabajador(item.trabajador || {}, { preserveExisting: true });
@@ -565,6 +549,7 @@ window.Views = window.Views || {};
         });
         const planilla = State.createPlanilla({
           numero: c.dataPlanilla.numero,
+          tituloBoleta: c.dataPlanilla.tituloBoleta || '',
           periodoMes: c.dataPlanilla.periodoMes,
           periodoAnio: c.dataPlanilla.periodoAnio,
           fechaEmision: c.dataPlanilla.fechaEmision,
@@ -804,6 +789,11 @@ window.Views = window.Views || {};
                 <input class="input" data-planilla-field="rubro" value="${esc(planilla.rubro || '')}">
               </div>
               <div class="field span-2">
+                <label class="label">Título de la boleta</label>
+                <input class="input" data-planilla-field="tituloBoleta" value="${esc(planilla.tituloBoleta || '')}" placeholder="BOLETA DE PAGO">
+                <div class="hint">Opcional. Si se indica, se muestra como título en las boletas de esta planilla.</div>
+              </div>
+              <div class="field span-2">
                 <label class="label">Observaciones</label>
                 <input class="input" data-planilla-field="observaciones" value="${esc(planilla.observaciones || '')}" placeholder="Opcional">
               </div>
@@ -862,12 +852,13 @@ window.Views = window.Views || {};
            </div>
            <div class="table-wrap" style="max-height:260px">
              <table class="data">
-               <thead><tr><th>Trabajador</th><th class="right">Neto</th><th>AFP (fecha)</th></tr></thead>
+               <thead><tr><th>Boleta</th><th>Trabajador</th><th class="right">Neto</th><th>AFP (fecha)</th></tr></thead>
                <tbody>
                  ${planilla.trabajadores.map(e => {
                    const t = State.trabajador(e.trabajadorId);
                    const calc = State.calcEntry(e);
                    return `<tr>
+                     <td class="num muted">${esc(e.numeroBoleta || planilla.numero || '')}</td>
                      <td class="truncate">${esc(t ? t.nombres : '')}</td>
                      <td class="num">${esc(formatMoney(calc.neto))}</td>
                      <td><input class="input input-sm" data-plame-field="fechaPagoAFP" data-entry-id="${esc(e.id)}" type="date" value="${esc(e.fechaPagoAFP || '')}"></td>

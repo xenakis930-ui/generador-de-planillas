@@ -7,6 +7,8 @@ window.Views = window.Views || {};
     App.setTitle('PLAME', 'Control de pagos por período');
     App.setActions([
       { label: 'Vista previa', icon: 'eye', variant: 'btn-outline', onClick: () => previewPlame() },
+      { label: 'Imprimir', icon: 'printer', variant: 'btn-outline', onClick: () => printPlame() },
+      { label: 'Exportar PDF', icon: 'file-text', variant: 'btn-outline', onClick: () => exportPdfPlame() },
       { label: 'Exportar PLAME', icon: 'download', variant: 'btn-primary', onClick: () => exportPlameFlow() }
     ]);
 
@@ -46,6 +48,7 @@ window.Views = window.Views || {};
         const calc = State.calcEntry(e);
         return `<tr>
           <td class="num muted">${esc(p.numero || '')}</td>
+          <td class="num muted">${esc(e.numeroBoleta || p.numero || '')}</td>
           <td class="truncate">${esc(t ? t.nombres : '')}</td>
           <td>${esc(p.regimenLaboral || '')}</td>
           <td class="num">${esc(formatMoney(calc.neto))}</td>
@@ -64,8 +67,8 @@ window.Views = window.Views || {};
         </div>
         <div class="table-wrap">
           <table class="data">
-            <thead><tr><th>Planilla</th><th>Trabajador</th><th>Régimen</th><th class="right">Neto</th><th>AFP</th><th>EsSalud</th><th>ONP</th><th>Renta</th></tr></thead>
-            <tbody>${rows || '<tr><td colspan="5" class="muted">Sin trabajadores</td></tr>'}</tbody>
+            <thead><tr><th>Planilla</th><th>Boleta</th><th>Trabajador</th><th>Régimen</th><th class="right">Neto</th><th>AFP</th><th>EsSalud</th><th>ONP</th><th>Renta</th></tr></thead>
+            <tbody>${rows || '<tr><td colspan="9" class="muted">Sin trabajadores</td></tr>'}</tbody>
           </table>
         </div>
       </div>`;
@@ -177,6 +180,7 @@ window.Views = window.Views || {};
         const calc = State.calcEntry(e);
         return `<tr>
           <td class="num muted">${esc(p.numero || '')}</td>
+          <td class="num muted">${esc(e.numeroBoleta || p.numero || '')}</td>
           <td class="truncate">${esc(t ? t.nombres : '')}</td>
           <td>${esc(p.regimenLaboral || '')}</td>
           <td class="num">${esc(formatMoney(calc.neto))}</td>
@@ -187,7 +191,7 @@ window.Views = window.Views || {};
         </tr>`;
       }).join('')).join('');
       container.innerHTML = `<div class="table-wrap"><table class="data">
-        <thead><tr><th>Planilla</th><th>Trabajador</th><th>Régimen</th><th class="right">Neto</th><th>AFP</th><th>EsSalud</th><th>ONP</th><th>Renta</th></tr></thead>
+        <thead><tr><th>Planilla</th><th>Boleta</th><th>Trabajador</th><th>Régimen</th><th class="right">Neto</th><th>AFP</th><th>EsSalud</th><th>ONP</th><th>Renta</th></tr></thead>
         <tbody>${rows}</tbody>
       </table></div>`;
     };
@@ -197,5 +201,85 @@ window.Views = window.Views || {};
     update();
   }
 
-  window.Views.Plame = { render, exportPlameFlow, previewPlame };
+  function printPlame() {
+    const now = new Date();
+    const mes = now.getMonth() + 1;
+    const anio = now.getFullYear();
+    const planillas = State.sortedPlanillas().filter(p => Number(p.periodoMes) === mes && Number(p.periodoAnio) === anio);
+    if (!planillas.length) { Util.toast('No hay planillas para este período.', 'warn'); return; }
+    let rows = '';
+    planillas.forEach(p => {
+      (p.trabajadores || []).forEach(e => {
+        const t = State.trabajador(e.trabajadorId);
+        const calc = State.calcEntry(e);
+        rows += `<tr>
+          <td>${esc(p.numero || '')}</td>
+          <td>${esc(e.numeroBoleta || p.numero || '')}</td>
+          <td>${esc(t ? t.nombres : '')}</td>
+          <td>${esc(p.regimenLaboral || '')}</td>
+          <td style="text-align:right">${esc(formatMoney(calc.neto))}</td>
+          <td>${esc(e.fechaPagoAFP || '-')}</td>
+          <td>${esc(e.fechaPagoEssalud || '-')}</td>
+          <td>${esc(e.fechaPagoOnp || '-')}</td>
+          <td>${esc(e.fechaPagoRenta || '-')}</td>
+        </tr>`;
+      });
+    });
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>PLAME</title>
+      <style>body{font-family:Arial,sans-serif;font-size:11px} table{border-collapse:collapse;width:100%} th,td{border:1px solid #ccc;padding:4px} th{background:#1f3864;color:#fff}</style>
+      </head><body><h2>CONTROL DE PAGOS - PLAME</h2><p>MUNICIPALIDAD DISTRITAL DE PACHÍA</p>
+      <table><thead><tr><th>Planilla</th><th>Boleta</th><th>Trabajador</th><th>Régimen</th><th>Neto</th><th>AFP</th><th>EsSalud</th><th>ONP</th><th>Renta</th></tr></thead><tbody>${rows}</tbody></table></body></html>`;
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed'; iframe.style.right = '0'; iframe.style.bottom = '0';
+    iframe.style.width = '0'; iframe.style.height = '0'; iframe.style.border = '0';
+    iframe.srcdoc = html;
+    document.body.appendChild(iframe);
+    iframe.onload = () => {
+      try { iframe.contentWindow.focus(); iframe.contentWindow.print(); } catch (e) { console.error(e); }
+      setTimeout(() => { if (iframe.parentNode) iframe.parentNode.removeChild(iframe); }, 1000);
+    };
+  }
+
+  async function exportPdfPlame() {
+    const now = new Date();
+    const mes = now.getMonth() + 1;
+    const anio = now.getFullYear();
+    const planillas = State.sortedPlanillas().filter(p => Number(p.periodoMes) === mes && Number(p.periodoAnio) === anio);
+    if (!planillas.length) { Util.toast('No hay planillas para este período.', 'warn'); return; }
+    let rows = '';
+    planillas.forEach(p => {
+      (p.trabajadores || []).forEach(e => {
+        const t = State.trabajador(e.trabajadorId);
+        const calc = State.calcEntry(e);
+        rows += `<tr>
+          <td>${esc(p.numero || '')}</td>
+          <td>${esc(e.numeroBoleta || p.numero || '')}</td>
+          <td>${esc(t ? t.nombres : '')}</td>
+          <td>${esc(p.regimenLaboral || '')}</td>
+          <td style="text-align:right">${esc(formatMoney(calc.neto))}</td>
+          <td>${esc(e.fechaPagoAFP || '-')}</td>
+          <td>${esc(e.fechaPagoEssalud || '-')}</td>
+          <td>${esc(e.fechaPagoOnp || '-')}</td>
+          <td>${esc(e.fechaPagoRenta || '-')}</td>
+        </tr>`;
+      });
+    });
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>PLAME</title>
+      <style>body{font-family:Arial,sans-serif;font-size:11px} table{border-collapse:collapse;width:100%} th,td{border:1px solid #ccc;padding:4px} th{background:#1f3864;color:#fff}</style>
+      </head><body><h2>CONTROL DE PAGOS - PLAME</h2><p>MUNICIPALIDAD DISTRITAL DE PACHÍA</p>
+      <table><thead><tr><th>Planilla</th><th>Boleta</th><th>Trabajador</th><th>Régimen</th><th>Neto</th><th>AFP</th><th>EsSalud</th><th>ONP</th><th>Renta</th></tr></thead><tbody>${rows}</tbody></table></body></html>`;
+    const busy = Util.blocking('Generando PDF…');
+    try {
+      const result = await window.api.pdfFromHtml({ html, defaultFileName: `Reporte_PLAME_${mes}_${anio}.pdf` });
+      busy.close();
+      if (!result || result.canceled) return;
+      Util.toast('Reporte PDF generado.', 'success');
+      if (result.filePath) setTimeout(() => window.api.openPath(result.filePath), 60);
+    } catch (err) {
+      busy.close();
+      Util.toast(err && err.message ? err.message : 'No se pudo generar el PDF.', 'error');
+    }
+  }
+
+  window.Views.Plame = { render, exportPlameFlow, previewPlame, printPlame, exportPdfPlame };
 })();

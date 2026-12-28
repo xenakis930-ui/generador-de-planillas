@@ -1,11 +1,33 @@
-# Generador de Planillas
+# Generador de Planillas y Boletas
 
-Aplicacion de escritorio para la gestion de planillas y generacion de boletas de pago.
+Aplicación de escritorio (Electron) para gestionar planillas de remuneraciones y generar boletas de pago.
 
-## Estado
+## Requisitos
+- Node.js 18+
+- npm
 
-Proyecto en desarrollo. La rama `main` se reservara para versiones estables y `develop` para integracion de mejoras.
+## Instalación
+```bash
+npm install
+```
 
-## Privacidad
+## Ejecutar en desarrollo
+```bash
+npm start
+```
+o
+```bash
+npm run dev
+```
 
-Repositorio privado. No subir datos personales, DNI reales, remuneraciones, boletas, respaldos ni credenciales.
+## Compilar instalador (Windows)
+```bash
+npm run dist
+```
+El instalador se genera en `dist/`.
+
+## Versión portable
+Se puede copiar la carpeta `dist-portable/GeneradorPlanillas/` a otra PC y ejecutar `Generador de Planillas.exe`.
+
+## Datos
+Los datos se guardan localmente en la carpeta de usuario (AppData). Se realizan respaldos diarios automáticamente.
