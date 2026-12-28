@@ -8,14 +8,11 @@ contextBridge.exposeInMainWorld('api', {
   setupAdmin: (username, passwordHash, salt) => ipcRenderer.invoke('auth:setup', { username, passwordHash, salt }),
   login: (username, password) => ipcRenderer.invoke('auth:login', { username, password }),
   logout: () => ipcRenderer.invoke('auth:logout'),
-  setCurrentUser: (user) => ipcRenderer.invoke('auth:setCurrentUser', user),
   resetData: () => ipcRenderer.invoke('data:reset'),
   openDataFolder: () => ipcRenderer.invoke('data:openFolder'),
   openBackupsFolder: () => ipcRenderer.invoke('data:openBackupsFolder'),
   backupData: () => ipcRenderer.invoke('data:backup'),
   restoreData: () => ipcRenderer.invoke('data:restore'),
-
-  toDataUrl: (filePath) => ipcRenderer.invoke('file:toDataUrl', filePath),
 
   importPlanilla: () => ipcRenderer.invoke('excel:importPlanilla'),
   importWorkers: () => ipcRenderer.invoke('excel:importWorkers'),

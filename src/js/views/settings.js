@@ -432,18 +432,48 @@ window.Views = window.Views || {};
     excBtn.type = 'button';
     excBtn.className = 'btn btn-outline btn-sm';
     excBtn.textContent = 'Editar excepciones';
-    excBtn.addEventListener('click', async () => {
+    excBtn.addEventListener('click', () => {
       const cfg = State.config();
       const current = JSON.stringify(cfg.excepcionesCondicionLaboral || [], null, 2);
-      const val = prompt('Excepciones (JSON):', current);
-      if (val === null) return;
-      try {
-        cfg.excepcionesCondicionLaboral = JSON.parse(val || '[]');
-        await State.save();
-        Util.toast('Excepciones guardadas.', 'success');
-      } catch (e) {
-        Util.toast('JSON inválido.', 'error');
-      }
+      Util.modal({
+        title: 'Excepciones de condición laboral',
+        subtitle: 'Lista JSON con el nombre y la condición a aplicar automáticamente.',
+        size: 'lg',
+        body: `<div class="field">
+          <label class="label" for="cfg-excepciones">Excepciones (JSON)</label>
+          <textarea id="cfg-excepciones" class="input" rows="10" style="width:100%;min-height:180px;font-family:monospace;resize:vertical">${esc(current)}</textarea>
+          <div class="hint">Ejemplo: [{"nombre":"PEREZ","condicion":"Nombrado"}]</div>
+        </div>`,
+        actions: [
+          { label: 'Cancelar', variant: 'btn-ghost' },
+          {
+            label: 'Guardar excepciones', icon: 'save', variant: 'btn-primary',
+            onClick: async ({ body }) => {
+              const textarea = body.querySelector('#cfg-excepciones');
+              let parsed;
+              try {
+                parsed = JSON.parse((textarea && textarea.value) || '[]');
+              } catch (e) {
+                Util.toast('El JSON de excepciones no es válido.', 'error');
+                return false;
+              }
+              if (!Array.isArray(parsed)) {
+                Util.toast('Las excepciones deben ser una lista JSON.', 'error');
+                return false;
+              }
+              State.config().excepcionesCondicionLaboral = parsed;
+              try {
+                await State.save();
+                Util.toast('Excepciones guardadas.', 'success');
+              } catch (err) {
+                Util.toast(err && err.message ? err.message : 'No se pudieron guardar las excepciones.', 'error');
+                return false;
+              }
+              return true;
+            }
+          }
+        ]
+      });
     });
     const dataBox = document.querySelector('.data-box');
     if (dataBox) dataBox.appendChild(excBtn);
@@ -610,16 +640,6 @@ window.Views = window.Views || {};
     cfg.planillaDefaults = cfg.planillaDefaults || {};
     cfg.planillaDefaults.tipoGasto = val('cfg-tipo-gasto');
 
-    // Excepciones de condición laboral
-    const excEl = document.getElementById('cfg-excepciones');
-    if (excEl) {
-      try {
-        cfg.excepcionesCondicionLaboral = JSON.parse(excEl.value || '[]');
-      } catch (e) {
-        Util.toast('El JSON de excepciones no es válido. No se guardó.', 'error');
-        return false;
-      }
-    }
     cfg.planillaDefaults.regimenLaboral = val('cfg-regimen-laboral');
     cfg.planillaDefaults.meta = val('cfg-meta');
     cfg.planillaDefaults.unidadOrganica = val('cfg-unidad');

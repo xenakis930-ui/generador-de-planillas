@@ -2,9 +2,10 @@ node_modules/
 dist/
 dist-portable/
 *.zip
+*.exe
 *.log
 .env
 .DS_Store
 Thumbs.db
 userdata-test/
-_ejemplos/userdata-test/
+instalador/

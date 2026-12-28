@@ -324,14 +324,20 @@ window.Views = window.Views || {};
 
       let creados = 0;
       let actualizados = 0;
+      let sinCambios = 0;
       (result.trabajadores || []).forEach(w => {
-        const { created } = State.upsertTrabajador(w, { overwrite: false });
+        const before = State.findTrabajador(w);
+        const snapshot = before ? JSON.stringify(before) : '';
+        const { trabajador, created } = State.upsertTrabajador(w, { overwrite: false });
         if (created) creados++;
-        else actualizados++;
+        else if (trabajador && JSON.stringify(trabajador) !== snapshot) actualizados++;
+        else sinCambios++;
       });
 
       await State.save();
-      Util.toast(`Importación completa: ${creados} nuevo${creados === 1 ? '' : 's'} y ${actualizados} actualizado${actualizados === 1 ? '' : 's'}.`, 'success', 6000);
+      const partes = [`${creados} nuevo${creados === 1 ? '' : 's'}`, `${actualizados} actualizado${actualizados === 1 ? '' : 's'}`];
+      if (sinCambios) partes.push(`${sinCambios} sin cambios`);
+      Util.toast(`Importación completa: ${partes.join(', ')}.`, 'success', 6000);
       if (result.warnings && result.warnings.length) {
         Util.toast(result.warnings[0], 'warn', 7000);
       }

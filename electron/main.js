@@ -43,10 +43,14 @@ function createWindow() {
     }
   });
 
-  const fs = require('fs');
   const indexPath = path.join(__dirname, '..', 'src', 'index.html');
-  try { fs.writeFileSync('C:/temp/debug.txt', 'dirname=' + __dirname + ' exists=' + fs.existsSync(indexPath)); } catch (e) {}
-  mainWindow.loadFile(indexPath).catch(e => { try { fs.writeFileSync('C:/temp/loaderr.txt', e.message); } catch {} });
+  mainWindow.loadFile(indexPath).catch(err => {
+    console.error('No se pudo cargar la interfaz:', err);
+    dialog.showErrorBox(
+      'No se pudo abrir la aplicación',
+      'No se encontró la interfaz de la aplicación. Reinstala el programa.\n\nDetalle: ' + (err && err.message ? err.message : String(err))
+    );
+  });
   mainWindow.once('ready-to-show', () => { mainWindow.maximize(); mainWindow.show(); });
 
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -86,9 +90,6 @@ function initIpc() {
     if (!currentUser || currentUser.role !== 'admin') {
       throw new Error('No autorizado: se requiere cuenta de administrador.');
     }
-  }
-  function requireAuth() {
-    if (!currentUser) throw new Error('No autorizado: inicia sesión.');
   }
 
   const crypto = require('crypto');
@@ -140,16 +141,10 @@ function initIpc() {
     const hash = hashPasswordMain(password, u.salt);
     if (hash !== u.passwordHash) throw new Error('Contraseña incorrecta.');
     currentUser = { username: u.username, role: u.role || 'worker' };
-    try { store.audit && store.audit('login', 'Inicio de sesión', u); } catch {}
-    store.saveData(data);
     return { username: u.username, role: u.role || 'worker' };
   });
   ipcMain.handle('auth:logout', () => {
     currentUser = null;
-    return { ok: true };
-  });
-  ipcMain.handle('auth:setCurrentUser', (_e, user) => {
-    currentUser = user && user.username ? { username: user.username, role: user.role || 'worker' } : null;
     return { ok: true };
   });
 
@@ -204,13 +199,6 @@ function initIpc() {
     if (result.canceled || !result.filePaths.length) return { canceled: true };
     const data = await store.restoreFrom(result.filePaths[0]);
     return { data, filePath: result.filePaths[0] };
-  });
-
-  ipcMain.handle('file:toDataUrl', async (_e, filePath) => {
-    const data = fs.readFileSync(filePath);
-    const ext = path.extname(filePath).toLowerCase().replace('.', '') || 'png';
-    const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : `image/${ext}`;
-    return `data:${mime};base64,${data.toString('base64')}`;
   });
 
   ipcMain.handle('excel:importPlanilla', async () => {
